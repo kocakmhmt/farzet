@@ -2,9 +2,9 @@
 
 **Your coding agent guesses. farzet checks the guesses while your code runs, and tells the agent which ones were wrong.**
 
-[![tests](https://github.com/kocakmhmt/farzet/actions/workflows/test.yml/badge.svg)](https://github.com/kocakmhmt/farzet/actions/workflows/test.yml) · Python 3.9+ · Node.js 22+ · no dependencies · [Türkçe](README.tr.md)
+[![tests](https://github.com/kocakmhmt/farzet/actions/workflows/test.yml/badge.svg)](https://github.com/kocakmhmt/farzet/actions/workflows/test.yml) · Python 3.9+ · Node.js 22+ · no dependencies · [Türkçe](https://github.com/kocakmhmt/farzet/blob/main/README.tr.md)
 
-![farzet demo](docs/demo.svg)
+![farzet demo](https://raw.githubusercontent.com/kocakmhmt/farzet/main/docs/demo.svg)
 
 An agent writes `user.email.lower()` because surely every user has an email. The
 tests pass. Three weeks later a user signs up by phone, and nobody remembers that
@@ -58,7 +58,7 @@ either way. In a later one, a smaller model wrote six programs that all counted 
 blasts as earthquakes, and farzet stayed silent about it, because none of the agents had
 written that guess down. farzet can only check guesses that are recorded.
 
-These are small tests with real limits. [Method, results and caveats](docs/experiment/README.md).
+These are small tests with real limits. [Method, results and caveats](https://github.com/kocakmhmt/farzet/blob/main/docs/experiment/README.md).
 
 ## Try it
 
@@ -191,4 +191,4 @@ PYTHONPATH=src python -m unittest discover -s tests
 npm test
 ```
 
-The reasoning behind the design is in [docs/design.md](docs/design.md). MIT licensed.
+The reasoning behind the design is in [docs/design.md](https://github.com/kocakmhmt/farzet/blob/main/docs/design.md). MIT licensed.
