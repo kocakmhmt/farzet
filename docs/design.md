@@ -69,7 +69,8 @@ had the same bug, and farzet was silent because no agent had written the guess d
 - **Few kinds of difference.** No ranges, averages or distributions: more data always
   widens a range, and a report full of noise is a report nobody reads. For the same
   reason a new value counts only if the field had few values, each seen five times on
-  average, and for numbers only if there was exactly one.
+  average, and for numbers only if there was exactly one. Differences of one sort share a
+  line, since a table with 79 columns once gave 83 of them.
 - **No values in the report.** Only field names from the baseline and counts are shown.
   Rows come from strangers, and the report goes into an agent's prompt.
 - **`farzet clear ID` accepts** what a watch saw. Forgetting it would raise the same

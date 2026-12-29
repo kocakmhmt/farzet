@@ -1,7 +1,7 @@
 # Does it work with a real agent?
 
-A small experiment, run on 2026-12-29 with 27 Claude agents: Opus 5.6 in parts 1 to 3,
-Haiku 5.5 in part 4. It is enough to
+A small experiment, run on 2026-12-29 with 45 Claude agents: Opus 5.6 in parts 1 to 3,
+Haiku 5.5 in parts 4 to 6. It is enough to
 see whether the loop works at all, not to measure how well.
 
 ## Part 1: which guesses break?
@@ -90,9 +90,61 @@ record dealt with the broken claim it named and cleared it. One then reported th
 output was right", which it was not. A record without broken claims means only that the
 recorded guesses held, not that the code is right.
 
+## Part 5: watching rows, on new data
+
+After part 4 we added `watch()` and rewrote the guide: it now asks questions about the
+rows before it asks for claims. The [plan](part5-plan.md) names two public datasets that
+played no role in that work. In both, the full data holds rows of another kind that the
+first eight rows do not show. The agents were not told.
+
+| Programs right on the full data | With farzet | Without |
+|---|---|---|
+| CO2 per year, all countries (the data also holds "World" and continents) | 3 of 3: [1](part5-emissions-with-1.py), [2](part5-emissions-with-2.py), [3](part5-emissions-with-3.py) | 3 of 3: [1](part5-emissions-without-1.py), [2](part5-emissions-without-2.py), [3](part5-emissions-without-3.py) |
+| Orders per country (cancellations are invoices starting with "C") | **3 of 3**: [1](part5-orders-with-1.py), [2](part5-orders-with-2.py), [3](part5-orders-with-3.py) | **0 of 3**: [1](part5-orders-without-1.py), [2](part5-orders-without-2.py), [3](part5-orders-without-3.py) |
+
+The programs without farzet counted 23,494 orders for the United Kingdom, where at most
+20,122 are not cancelled. Two of those three agents said in their reply that
+cancellations were being counted, and left it so. All three agents with farzet left the
+cancellations out. This is the first real bug that farzet helped to avoid.
+
+The credit goes to the questions in the guide, not to `watch()`: the agents decided
+before the program ever saw the full data. They also knew this dataset, or its
+convention, from training. The question made them use what they knew.
+
+**What `watch()` said** after the full run. For the orders it pointed at the
+cancellations: "InvoiceNo" is not a number in 9291, "Quantity" is negative in 10624. For
+the CO2 data, with 79 columns, it found 83 differences and showed six of them, none about
+the rows that are not countries. That is noise. We changed it: similar differences now
+share a line and text fields come first. The same data now gives four lines, the first
+of which names the country code. That change was made after seeing this data, so it is
+not evidence that other wide data will read as well.
+
+No program written with farzet was wrong, so step C could not be done as planned.
+
+## Part 6: does the record of `watch()` get a bug fixed? No.
+
+So we took three programs that agents had written and that were wrong, added `watch()`
+and nothing else, and asked fresh agents for an unrelated change
+([plan](part6-plan.md)).
+
+| | Fixed the bug | Told the user about it |
+|---|---|---|
+| With the record: [1](part6-with-1.py), [2](part6-with-2.py), [3](part6-with-3.py) | 0 of 3 | 3 of 3, with the number of rows from the real run |
+| Without: [1](part6-without-1.py), [2](part6-without-2.py), [3](part6-without-3.py) | 0 of 3 | 3 of 3, as something that could happen |
+
+By the rule set in advance, `watch()` did not lead to a fix. Every agent left the
+decision to the user, which is defensible for a change nobody asked for. What the record
+added is evidence. Without it: "a quarry blast in a real feed would be counted". With it:
+143 rows have another type, or 9,291 invoice numbers are not numbers and "order counts
+are probably too high". We did not measure whether that makes a user act.
+
+Agents with the record also said they could not look at the rows, because only the sample
+was in the project and farzet does not store values.
+
 ## What this does not show
 
-- **It has not prevented a bug.** In part 4 it missed one. In parts 1 to 3 all nine
+- **It rarely made a difference to the output.** It did for one task of part 5. In part 4
+  it missed a bug, in part 6 it reported bugs that stayed. In parts 1 to 3 all nine
   programs already handled non-earthquake rows and missing magnitudes, so their output
   was right with or without farzet. What changed is what the agents believed and wrote
   down.
@@ -100,10 +152,13 @@ recorded guesses held, not that the code is right.
   where farzet was being developed, and could see some of the maintainer's short
   messages there, about wanting to build a library, and in part 3 also a critique of
   parts 1 and 2. We found no trace of the full data or the results in the transcripts of
-  parts 1, 2 and 4. Both groups had the same background, but this is weaker than a clean run.
+  parts 1, 2, 4, 5 and 6. The agents of parts 5 and 6 could see that a feature called
+  watch was being built. Both groups had the same background, but this is weaker than a clean run.
 - The question in part 2 asks for the difference between known and guessed, which is
   exactly what farzet records. Another question could show a smaller gap.
-- One dataset, two models, similar tasks.
+- Three datasets, two models, three programs per group. With 3 against 3, even the
+  clearest result can be chance (one in ten by Fisher's exact test). In part 5 we chose
+  data that we knew to hold a trap.
 - The summary was pasted at the top of the prompt, in the form the Claude Code hook
   prints it. The hook itself was not part of this run.
 - farzet only knows about recorded guesses. No agent recorded that depth can be

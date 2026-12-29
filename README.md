@@ -62,10 +62,21 @@ the result before they started:
 | With farzet's record | **0 of 3** |
 | Without it | **3 of 3** |
 
-**It has not caught a real bug yet.** In that test every program gave the right output
-either way. In a later one, a smaller model wrote six programs that all counted quarry
-blasts as earthquakes, and farzet stayed silent about it, because none of the agents had
-written that guess down. farzet can only check guesses that are recorded.
+Then a smaller model wrote programs from the first eight rows of data we had not used
+before. The full files held rows of another kind:
+
+| Right on the full data | With farzet | Without |
+|---|---|---|
+| Orders per country (some are cancellations) | **3 of 3** | **0 of 3** |
+| CO2 of all countries (some rows are continents) | 3 of 3 | 3 of 3 |
+
+What helped with the orders was the guide that `farzet init` gives the agent, which makes
+it ask what each row really is.
+
+**What did not work.** Before `watch()` existed, six programs counted quarry blasts as
+earthquakes and farzet was silent, because no agent had written that guess down. With
+`watch()` it reports those rows. But when three agents got such a report while working on
+something else, all three told the user and none fixed the bug.
 
 These are small tests with real limits. [Method, results and caveats](https://github.com/kocakmhmt/farzet/blob/main/docs/experiment/README.md).
 

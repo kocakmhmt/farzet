@@ -57,10 +57,14 @@ Sonra altı ajan aynı veri için ikinci bir program yazdı. Ölçütü onlar ba
 belirledik. Yanlış çıkmış bir tahmini farzet kaydını gören **3 ajanın hiçbiri**
 tekrarlamadı, görmeyen **3 ajanın üçü de** tekrarladı.
 
-**Henüz gerçek bir hata yakalamadı.** Bu denemede programların hepsi iki durumda da doğru
-sonuç verdi. Sonraki denemede daha küçük bir modelin yazdığı altı program taş ocağı
-patlamalarını da deprem saydı ve farzet sessiz kaldı, çünkü hiçbir ajan bu tahmini
-yazmamıştı. farzet yalnızca yazılan tahminleri sınar. [Yöntem ve sınırları](docs/experiment/README.md) (İngilizce).
+Yeni bir veride, ülke başına sipariş sayan programlarda farzet kullanan **3 ajanın üçü
+de** iptalleri ayıkladı, kullanmayan **3 ajanın üçü de** iptalleri sipariş saydı. Farkı
+yaratan, `farzet init`in ajana verdiği yönergeydi. Başka bir veride iki grup da doğru
+yazdı.
+
+**Yetmediği yer:** Kodda bir hata varken `watch` uyarısını gören 3 ajanın üçü de bunu
+kullanıcıya söyledi, ama hiçbiri düzeltmedi. Denemeler küçük, kesin kanıt sayılmaz.
+[Yöntem ve sınırları](https://github.com/kocakmhmt/farzet/blob/main/docs/experiment/README.md) (İngilizce).
 
 ## Projene ekle
 
