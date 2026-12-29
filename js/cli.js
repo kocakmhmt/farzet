@@ -10,8 +10,10 @@ import { parseArgs } from "node:util";
 import { init } from "./agents.js";
 import { goneChecker } from "./source.js";
 import * as store from "./store.js";
+import { differences, watchId } from "./watch.js";
 
 const CONTEXT_LIMIT = 10;
+const DIFFERENCES_LIMIT = 6;
 const HELP = `Find out which of your code's assumptions are wrong.
 
   farzet demo                    see it work, in a few seconds
@@ -27,7 +29,7 @@ const HELP = `Find out which of your code's assumptions are wrong.
 
 class UsageError extends Error {}
 
-const count = (n, word) => (n === 1 ? `${n} ${word}` : `${n} ${word}s`);
+const count = (n, word, plural = `${word}s`) => (n === 1 ? `${n} ${word}` : `${n} ${plural}`);
 const where = (a) => `${a.file}:${a.line}` + (a.function ? ` in ${a.function}` : "");
 
 function day(stamp) {
@@ -38,7 +40,8 @@ function day(stamp) {
 
 function renderReport(folder, root, brokenOnly = false) {
   const items = store.read(folder);
-  if (items.length === 0) return "No assumptions recorded yet. Run your program first.";
+  const watches = store.readWatches(folder);
+  if (items.length === 0 && watches.length === 0) return "No assumptions recorded yet. Run your program first.";
   const isGone = goneChecker(root);
   const gone = items.filter(isGone);
   const live = items.filter((a) => !gone.includes(a));
@@ -57,29 +60,62 @@ function renderReport(folder, root, brokenOnly = false) {
     if (a.examples.length) out.push(`    examples: ${a.examples.join(", ")}`);
     out.push("");
   }
+  const liveWatches = watches.filter((w) => !isGone(w));
+  const goneWatches = watches.filter(isGone);
+  const changed = liveWatches.filter((w) => differences(w).length);
+  for (const w of changed) {
+    out.push(`✗ ${w.claim}: later rows differ from the first ${w.baseline.rows}`);
+    out.push(...differences(w).map((text) => `    ${text}`));
+    out.push(`    out of ${count(w.rest.rows, "later row")}, last ${day(w.last_seen)}`);
+    out.push(`    ${where(w)}   id ${watchId(w)}`);
+    if (w.seen_in?.length) out.push(`    includes rows from: ${w.seen_in.join(", ")}`);
+    out.push("");
+  }
   if (!brokenOnly) {
+    for (const w of liveWatches.filter((w) => !changed.includes(w))) {
+      out.push(`✓ ${w.claim}`, `    ${count(w.baseline.rows + w.rest.rows, "row")} watched, ` +
+        `nothing unusual   ${w.file}:${w.line}`, "");
+    }
     for (const a of live.filter((a) => !a.broken)) {
       out.push(`✓ ${a.claim}`, `    held in ${count(a.checks, "check")}   ${a.file}:${a.line}`, "");
     }
-    if (gone.length) {
+    if (gone.length || goneWatches.length) {
       out.push("No longer in the code (remove with `farzet clear --gone`):");
-      out.push(...gone.map((a) => `    ${a.claim}   ${a.file}`), "");
+      out.push(...[...gone, ...goneWatches].map((a) => `    ${a.claim}   ${a.file}`), "");
     }
   }
-  out.push(`${count(live.length, "assumption")}, ${broken.length} broken`);
+  const total = `${count(live.length, "assumption")}, ${broken.length} broken`;
+  out.push(liveWatches.length
+    ? `${total}; ${count(liveWatches.length, "watch", "watches")}, ${changed.length} changed`
+    : total);
   return out.join("\n");
 }
 
 function renderContext(folder, root) {
   const isGone = goneChecker(root);
   const broken = store.read(folder).filter((a) => a.broken && !isGone(a));
-  if (broken.length === 0) return "";
-  const out = [`farzet: ${count(broken.length, "assumption")} in this code turned out to be wrong:`];
+  const watches = store.readWatches(folder).filter((w) => differences(w).length && !isGone(w));
+  if (broken.length === 0 && watches.length === 0) return "";
+  const out = [];
+  if (broken.length) {
+    out.push(`farzet: ${count(broken.length, "assumption")} in this code turned out to be wrong:`);
+  }
   for (const a of broken.slice(0, CONTEXT_LIMIT)) {
     out.push(`- "${a.claim}" broken ${a.broken} of ${count(a.checks, "check")}, ` +
       `at ${where(a)} (id ${store.idOf(a)})`);
   }
   if (broken.length > CONTEXT_LIMIT) out.push(`- and ${broken.length - CONTEXT_LIMIT} more`);
+  for (const w of watches.slice(0, CONTEXT_LIMIT)) {
+    out.push(`farzet: "${w.claim}" read at ${where(w)} no longer look like the first ` +
+      `${w.baseline.rows} rows. Of ${w.rest.rows} later rows (id ${watchId(w)}):`);
+    const found = differences(w);
+    out.push(...found.slice(0, DIFFERENCES_LIMIT).map((text) => `- ${text}`));
+    if (found.length > DIFFERENCES_LIMIT) out.push(`- and ${found.length - DIFFERENCES_LIMIT} more`);
+  }
+  if (watches.length) {
+    out.push("Nobody checked whether the code is right for such rows. Look at some of " +
+      "them, and at what the code does with them.");
+  }
   out.push("Keep this in mind when working on that code, and mention it to the user. " +
     "Details: farzet report");
   return out.join("\n");
@@ -175,14 +211,22 @@ function clear(folder, root, ids, flags) {
     throw new UsageError("say what to clear: one or more ids, --gone, or --all");
   }
   let items = store.read(folder);
-  if (flags.gone) items = items.filter(goneChecker(root));
+  let watches = store.readWatches(folder);
+  if (flags.gone) {
+    items = items.filter(goneChecker(root));
+    watches = watches.filter(goneChecker(root));
+  }
   if (ids.length) {
-    const unknown = ids.filter((id) => !items.some((a) => store.idOf(a) === id));
+    const unknown = ids.filter((id) =>
+      !items.some((a) => store.idOf(a) === id) && !watches.some((w) => watchId(w) === id));
     if (unknown.length) throw new UsageError(`unknown id: ${unknown.join(", ")}`);
     items = items.filter((a) => ids.includes(store.idOf(a)));
+    watches = watches.filter((w) => ids.includes(watchId(w)));
   }
   if (items.length) store.remove(folder, items);
-  console.log(`Cleared ${count(items.length, "assumption")}`);
+  // A watch cleared by id keeps what it saw, so the same rows are not reported again.
+  store.settleWatches(folder, watches, { forget: ids.length === 0 });
+  console.log(`Cleared ${count(items.length + watches.length, "assumption")}`);
   return 0;
 }
 
@@ -191,8 +235,14 @@ function report(folder, root, flags) {
   const items = store.read(folder);
   if (flags.json) {
     const shown = items.filter((a) => a.broken || !flags.broken);
+    const watches = store.readWatches(folder)
+      .map((w) => ({
+        id: watchId(w), gone: isGone(w), watch: w.claim, file: w.file, line: w.line,
+        first_rows: w.baseline.rows, later_rows: w.rest.rows, differences: differences(w),
+      }))
+      .filter((w) => w.differences.length || !flags.broken);
     console.log(JSON.stringify(
-      shown.map((a) => ({ id: store.idOf(a), gone: isGone(a), ...a })), null, 2));
+      [...shown.map((a) => ({ id: store.idOf(a), gone: isGone(a), ...a })), ...watches], null, 2));
   } else {
     console.log(renderReport(folder, root, flags.broken));
   }

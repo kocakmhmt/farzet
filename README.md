@@ -27,11 +27,20 @@ farzet("every user has an email", user.email != null, {
 });
 ```
 
+And for the guesses nobody noticed making, watch the rows as they come in:
+
+```python
+for row in watch("signups", csv.DictReader(file)):
+```
+
 It never raises. It counts. The next time an agent opens the project, it is told:
 
 ```
 farzet: 1 assumption in this code turned out to be wrong:
 - "every user has an email" broken 9 of 412 checks, at app.py:48 in sign_up (id 4e9e207d)
+farzet: "signups" read at app.py:61 in main no longer look like the first 20 rows. Of 412 later rows (id 8c1f02aa):
+- "country" is empty in 3
+- "status" has new values in 17
 ```
 
 This is not another logger. A log line tells you what happened; farzet tells the next
@@ -113,6 +122,29 @@ check must not be a promise, so await first.
 
 `assume` is the same function under an English name.
 
+### Watching rows
+
+`farzet()` can only check a guess that someone wrote down. `watch()` covers the others.
+It passes rows through unchanged and compares them with the first ones it saw:
+
+```python
+for order in watch("orders", rows):   # anything you can loop over
+watch("orders", order)                # or one dict or object at a time (JS: one object)
+```
+
+The first run, up to 100 rows, stands for what the author of the code could know. After
+that you hear when a field
+
+- is empty but never was, or is filled but always was empty
+- holds something other than a number, or another type
+- is negative for the first time
+- has a new value, if it had only a few (a type, a status, a currency)
+- was not there at all in the first rows
+
+It says which field and how often, never the values. A difference is not always a
+mistake: look at the rows, then run `farzet clear ID` to accept them as normal.
+`farzet report --fail` ignores differences for that reason.
+
 | Command | |
 |---|---|
 | `farzet report` | every assumption, broken ones first (`--broken`, `--json`) |
@@ -160,12 +192,15 @@ ssh server 'cd /app && farzet export --name production' | farzet import -
   anywhere. It also does not travel on its own: another clone,
   git worktree, container or server has its own record. Use `farzet export` and
   `farzet import`, or point `FARZET_DIR` of several worktrees at one folder.
-- **What is stored.** Claims, reasons, code locations, counts and times. Values are
-  stored only if you turn on examples, and `farzet context` never shows them to an
+- **What is stored.** Claims, reasons, code locations, counts and times. For watched
+  rows also field names and, for fields with at most 20 different values, short hashes
+  of those values. Someone who has the file can test a guess against a hash. Values
+  themselves are stored only if you turn on examples, and `farzet context` never shows them to an
   agent: text typed by a stranger should not become an instruction.
 - **When it is written.** On the first break of each claim, about every 5 seconds
   while calls keep coming, and at exit. A hard kill can lose the last few seconds.
-- **Cost.** About 1 µs per call on an Apple laptop. Fine almost everywhere, but
+- **Cost.** About 1 µs per `farzet()` call on an Apple laptop, and about 15 µs
+  per row for `watch()` with 22 fields (2.5 µs in Node.js). Fine almost everywhere, but
   keep it out of tight numeric loops.
 - **Projects with both languages** share one `.farzet/`. The Python command covers both;
   the JavaScript one covers JavaScript.
@@ -174,8 +209,9 @@ ssh server 'cd /app && farzet export --name production' | farzet import -
 - **In browsers and edge runtimes** `farzet()` returns its answer but records nothing,
   because there is no disk. Next.js server code and other bundled servers should keep
   farzet external.
-- **What it is not.** Not input validation and not a security check. And it only
-  knows about guesses that someone wrote down.
+- **What it is not.** Not input validation and not a security check. `watch()`
+  does not see repeated rows, wrong units, or values that are merely unlikely, and rows
+  that were odd from the start look normal to it.
 
 ## Related work
 

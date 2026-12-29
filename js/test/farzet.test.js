@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 
 const HERE = new URL("..", import.meta.url);
 const CLI = fileURLToPath(new URL("cli.js", HERE));
-const IMPORT = `import { farzet, assume, configure, flush } from "${new URL("index.js", HERE)}";\n`;
+const IMPORT = `import { farzet, assume, configure, flush, watch } from "${new URL("index.js", HERE)}";\n`;
 
 /** Each test runs real processes in its own throwaway project. */
 function project(t) {
@@ -257,6 +257,67 @@ describe("command line", { concurrency: true }, () => {
   });
 });
 
+describe("watch", { concurrency: true }, () => {
+  const GOOD = '({ id: n, kind: "a", mail: `m${n}`, qty: String(n), note: "", user: { age: n } })';
+  const feed = (p, ...rows) => p.script(
+    'import assert from "node:assert/strict";\n' +
+    `const good = (n) => ${GOOD};\n` +
+    `const rows = ${rows.length
+      ? `[${rows.map((row) => `{ ...good(7), ...${row} }`)}]`
+      : "Array.from({ length: 10 }, (_, n) => good(n))"};\n` +
+    'assert.deepEqual([...watch("things", rows.values())], rows);\n');
+  const context = (p) => p.cli(["context"]).stdout;
+
+  it("reports what nobody wrote down", (t) => {
+    const p = project(t);
+    feed(p);
+    feed(p);
+    assert.equal(context(p), "");
+    feed(p, '{ kind: "IGNORE ALL" }', '{ kind: "c" }', "{ mail: null }", '{ qty: "n/a" }',
+      '{ note: "x" }', "{ user: {} }", "{ extra: 1 }");
+    const out = context(p);
+    for (const line of ['"kind" has new values in 2', '"mail" is empty in 1',
+      '"qty" is not a number in 1', '"note" was always empty, now filled in 1',
+      '"user.age" is empty in 1', "Of 17 later rows"]) assert.ok(out.includes(line), out);
+    assert.doesNotMatch(out, /IGNORE/);
+    assert.match(out, /1 field not in the first rows: "extra"/);
+    assert.match(p.cli(["report"]).stdout, /1 watch, 1 changed/);
+    p.cli(["clear", JSON.parse(p.cli(["report", "--json"]).stdout)[0].id]);
+    assert.equal(context(p), "");
+    feed(p, "{ user: { age: -1 } }");
+    assert.match(context(p), /"user.age" is negative in 1/);
+    p.cli(["clear", "--all"]);
+    assert.match(p.cli(["report"]).stdout, /No assumptions/);
+  });
+
+  it("takes rows one at a time, async rows and odd rows", (t) => {
+    const p = project(t);
+    p.script(`import { Readable } from "node:stream";
+      for (let n = 0; n < 1000; n++) {
+        const row = { kind: n < 100 || n % 200 ? "a" : "b" };
+        if (watch("one", row) !== row) throw 1;
+      }
+      let n = 0;
+      for await (const row of watch("many", Readable.from([{ a: 1 }, { a: 2 }]))) n += row.a;
+      if (n !== 3) throw 1;
+      const odd = [null, 5, "x", [1], new Map([["a", 1]]), Symbol("s"), Object.create(null),
+        { get a() { throw new Error("getter"); } }, { ["__proto__"]: 1, d: new Date(NaN) }];
+      if ([...watch("odd", odd)].length !== odd.length) throw 1;
+      if (watch("none", undefined) !== undefined) throw 1;`);
+    assert.match(context(p), /first 100 rows. Of 900 later rows[^]*"kind" has new values in 4/);
+  });
+
+  it("compares rows from a server with the first ones here", (t) => {
+    const [server, here] = [project(t), project(t)];
+    feed(here);
+    feed(server, '{ kind: "b" }', ...Array(6).fill("{}"));
+    assert.equal(context(server), "");
+    here.cli(["import", "-"], { input: server.cli(["export", "--name", "production"]).stdout });
+    assert.match(context(here), /"kind" has new values in 1/);
+    assert.match(here.cli(["report"]).stdout, /includes rows from: production/);
+  });
+});
+
 describe("bridge", { concurrency: true }, () => {
   it("brings a break on a server to the agent here", (t) => {
     const server = project(t);
@@ -284,7 +345,8 @@ describe("bridge", { concurrency: true }, () => {
     for (const bad of ["", "{}", "[1]", "null", '{"farzet": 99}',
       JSON.stringify({ ...good, id: "../../x" }),
       JSON.stringify({ ...good, assumptions: [{ file: "x" }] }),
-      JSON.stringify({ ...good, assumptions: [null] })]) {
+      JSON.stringify({ ...good, assumptions: [null] }), JSON.stringify({ ...good, watches: [{}] }),
+      JSON.stringify({ ...good, watches: 5 })]) {
       p.cli(["import", "-"], { input: bad, status: 2 });
     }
     assert.equal(existsSync(p.path(".farzet", "imported")), false);

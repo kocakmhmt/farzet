@@ -1,6 +1,6 @@
 {
   "name": "farzet",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Coding agents guess. farzet checks the guesses while your code runs and tells the agent which ones were wrong.",
   "keywords": ["ai-agents", "coding-agents", "assumptions", "assertions", "claude-code", "observability"],
   "license": "MIT",

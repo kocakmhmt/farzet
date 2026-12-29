@@ -54,3 +54,25 @@ Hosted dashboard, alerting, finding assumptions automatically.
   report every async check as holding.
 - **The project root is the git repository**, then the nearest package. A monorepo has
   one record that way, and an agent started at the top sees all of it.
+
+## Added in 0.3
+
+[Part 4 of the experiment](experiment/README.md) showed the main weakness: six programs
+had the same bug, and farzet was silent because no agent had written the guess down.
+
+- **`watch()` learns instead of asking.** The first run is the baseline, because it
+  stands for what the author could see. That needs no declaration and no threshold to
+  tune, and it is wrong only when the first run already holds odd rows.
+- **Counts, not rules, are stored.** A server that saw mixed rows from its first day has
+  nothing to report by itself. Its counts, once imported, are compared with the first
+  rows seen on the developer's machine, which is the comparison that matters.
+- **Few kinds of difference.** No ranges, averages or distributions: more data always
+  widens a range, and a report full of noise is a report nobody reads. For the same
+  reason a new value counts only if the field had few values, each seen five times on
+  average, and for numbers only if there was exactly one.
+- **No values in the report.** Only field names from the baseline and counts are shown.
+  Rows come from strangers, and the report goes into an agent's prompt.
+- **`farzet clear ID` accepts** what a watch saw. Forgetting it would raise the same
+  report again on the next run.
+- **The guide asks questions** about the rows before it asks for claims, since agents
+  recorded only guesses they had already noticed.

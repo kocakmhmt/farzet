@@ -19,6 +19,15 @@ farzet("her kullanıcının e-postası var", user.email is not None,
        because="kayıt formu zorunlu tutuyor")
 ```
 
+Kimsenin fark etmediği tahminler için de gelen satırları izletirsin:
+
+```python
+for row in watch("kayıtlar", csv.DictReader(dosya)):
+```
+
+`watch` satırları değiştirmez. İlk gördüklerine benzemeyenler çıkınca hangi alanın kaç
+satırda değiştiğini söyler, değerleri göstermez.
+
 Hata fırlatmaz, sayar. Ajan projeyi bir daha açtığında tahminin 412 kontrolün
 9'unda yanlış çıktığını, dosya ve satır numarasıyla öğrenir.
 

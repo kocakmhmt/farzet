@@ -2,6 +2,7 @@
 
 .farzet/farzet.db      counts from Python programs in this copy of the project
 .farzet/js.json        counts from JavaScript programs in this copy
+.farzet/watches.json   what watched rows look like, from both languages
 .farzet/imported/      one summary per other machine, see `farzet import`
 """
 
@@ -19,11 +20,16 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
+from . import _watch
+from ._text import clean
+from ._watch import Watch
+
 DB_NAME = "farzet.db"
 JS_NAME = "js.json"
+WATCHES_NAME = "watches.json"
 MAX_EXAMPLES = 3
-MAX_TEXT = 200
 FORMAT = 1
+STALE_SECONDS = 10
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS assumptions (
@@ -99,13 +105,6 @@ def find_root(start: Optional[Path] = None) -> Path:
             if any((folder / marker).exists() for marker in markers):
                 return folder
     return start
-
-
-def clean(text: object) -> str:
-    """One line, bounded length: safe to print in a report."""
-    line = "".join(c if c.isprintable() else " " for c in str(text))
-    line = " ".join(line.split())
-    return line if len(line) <= MAX_TEXT else line[: MAX_TEXT - 1] + "…"
 
 
 def merge(old: Assumption, new: Assumption) -> Assumption:
@@ -197,6 +196,58 @@ def read(folder: Path) -> List[Assumption]:
     return sorted(_combine(lists), key=lambda a: (-a.broken, a.file, a.line))
 
 
+def write_watches(folder: Path, batch: Iterable[Watch], timeout: float) -> None:
+    """Add a batch of watched rows. Raises OSError if it cannot."""
+    prepare(folder)
+    with _lock(folder, timeout):
+        _save_watches(folder, combine_watches([*_own_watches(folder), *batch]))
+
+
+def _own_watches(folder: Path) -> List[Watch]:
+    path = folder / WATCHES_NAME
+    return _watch.parse(_load(path)[0].get("watches")) if path.is_file() else []
+
+
+def _save_watches(folder: Path, watches: Iterable[Watch]) -> None:
+    _replace(folder / WATCHES_NAME, dump([], watches=[w.to_json() for w in watches]))
+
+
+def read_watches(folder: Path) -> List[Watch]:
+    """Every watch, with imported rows compared to the first ones seen here."""
+    watches = _own_watches(folder)
+    for path in sorted((folder / "imported").glob("*.json")):
+        head, _ = _load(path)
+        name = clean(head.get("name"))
+        watches += [replace(w, seen_in=[name]) for w in _watch.parse(head.get("watches"))]
+    return sorted(combine_watches(watches), key=lambda w: (w.file, w.line))
+
+
+def combine_watches(watches: Iterable[Watch]) -> List[Watch]:
+    found: Dict[Tuple[str, str], Watch] = {}
+    for w in watches:
+        key = (w.file, w.claim)
+        found[key] = found[key].merge(w) if key in found else w
+    return list(found.values())
+
+
+def settle_watches(folder: Path, watches: Iterable[Watch], forget: bool) -> None:
+    """Expect what was seen so far from now on, or forget it."""
+    chosen = {(w.file, w.claim): w for w in watches}
+    if not chosen:
+        return
+    prepare(folder)
+    with _lock(folder, 5):
+        own = [w for w in _own_watches(folder) if (w.file, w.claim) not in chosen]
+        if not forget:
+            own += [w.accepted() for w in chosen.values()]
+        _save_watches(folder, own)
+    for path in (folder / "imported").glob("*.json"):
+        head, items = _load(path)
+        kept = [w.to_json() for w in _watch.parse(head.get("watches"))
+                if (w.file, w.claim) not in chosen]
+        _replace(path, dump(items, id=head["id"], name=head["name"], watches=kept))
+
+
 def _combine(lists: Iterable[List[Assumption]]) -> List[Assumption]:
     found: Dict[Tuple[str, str], Assumption] = {}
     for items in lists:
@@ -263,48 +314,70 @@ def export(folder: Path, name: Optional[str], examples: bool) -> str:
     items = read_local(folder)
     if not examples:
         items = [replace(item, examples=[]) for item in items]
-    return dump(items, id=own_id, name=clean(name or f"copy {own_id[:6]}"))
+    watches = [w.to_json() for w in _own_watches(folder)]
+    return dump(items, id=own_id, name=clean(name or f"copy {own_id[:6]}"), watches=watches)
 
 
 def import_(folder: Path, text: str, under: str = "") -> Tuple[str, int]:
     """Store a summary, replacing an earlier one from the same copy."""
     head, items = parse(text)
+    watches = _watch.parse(head.get("watches"))
     source = str(head.get("id", ""))
     if not re.fullmatch(r"[0-9a-f]{16}", source):
         raise ValueError("not made by `farzet export`")
     prefix = under.replace("\\", "/").strip("/")
     if prefix:
         items = [replace(item, file=f"{prefix}/{item.file}") for item in items]
+        watches = [replace(w, file=f"{prefix}/{w.file}") for w in watches]
     name = clean(head.get("name") or source)
     prepare(folder)
     (folder / "imported").mkdir(exist_ok=True)
-    _replace(folder / "imported" / f"{source}.json", dump(items, id=source, name=name))
-    return name, len(items)
+    text = dump(items, id=source, name=name, watches=[w.to_json() for w in watches])
+    _replace(folder / "imported" / f"{source}.json", text)
+    return name, len(items) + len(watches)
 
 
 def _replace(path: Path, text: str) -> None:
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, path)
 
 
 @contextmanager
-def _js_lock(folder: Path) -> Iterator[None]:
+def _lock(folder: Path, timeout: float) -> Iterator[None]:
     """The same lock js/store.js takes, so no counts are lost."""
     lock = folder / "js.lock"
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + timeout
     while True:
         try:
             lock.mkdir()
             break
-        except FileExistsError:
+        except (FileExistsError, PermissionError) as exc:
+            # Windows denies access while another process is removing the folder.
+            if isinstance(exc, PermissionError) and os.name != "nt":
+                raise
+            if _remove_if_stale(lock):
+                continue
             if time.monotonic() > deadline:
-                raise OSError(f"{lock} is taken; delete it if no program is running") from None
-            time.sleep(0.01)
+                raise OSError(f"{lock} is taken") from None
+            time.sleep(0.005)
     try:
         yield
     finally:
         lock.rmdir()
+
+
+def _remove_if_stale(lock: Path) -> bool:
+    """Clear a lock left by a killed program."""
+    try:
+        if time.time() - lock.stat().st_mtime < STALE_SECONDS:
+            return False
+        dead = lock.with_name(f"{lock.name}.{secrets.token_hex(4)}")
+        lock.rename(dead)  # only one process can win this
+        dead.rmdir()
+        return True
+    except OSError:
+        return False
 
 
 def delete(folder: Path, items: Iterable[Assumption]) -> None:
@@ -314,7 +387,7 @@ def delete(folder: Path, items: Iterable[Assumption]) -> None:
             db.execute(_SCHEMA)
             db.executemany("DELETE FROM assumptions WHERE file = ? AND claim = ?", list(keys))
     if (folder / JS_NAME).is_file():
-        with _js_lock(folder):
+        with _lock(folder, 5):
             _delete_from(folder / JS_NAME, keys)
     for path in (folder / "imported").glob("*.json"):
         _delete_from(path, keys)
@@ -324,5 +397,5 @@ def _delete_from(path: Path, keys: Iterable[Tuple[str, str]]) -> None:
     head, items = _load(path)
     kept = [a for a in items if (a.file, a.claim) not in keys]
     if len(kept) < len(items):
-        extra = {k: v for k, v in head.items() if k in ("id", "name")}
+        extra = {k: v for k, v in head.items() if k in ("id", "name", "watches")}
         _replace(path, dump(kept, **extra))

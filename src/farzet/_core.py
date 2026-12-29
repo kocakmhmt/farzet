@@ -4,21 +4,28 @@ from __future__ import annotations
 
 import atexit
 import os
+import secrets
 import sqlite3
 import sys
 import threading
 import time
 import warnings
 from pathlib import Path
-from typing import Any, Dict, Optional, Set, Tuple
+from typing import (
+    Any, Dict, Iterable, Iterator, List, Mapping, Optional, Set, Tuple, TypeVar, overload,
+)
 
-from . import _store
-from ._store import Assumption, clean, merge
+from . import _store, _watch
+from ._store import Assumption, merge
+from ._text import clean
+from ._watch import Watch
 
 FLUSH_SECONDS = 5.0
 MAX_CLAIMS = 2000
 
 _Key = Tuple[str, str]
+_T = TypeVar("_T")
+_RecordT = TypeVar("_RecordT", bound=Mapping[Any, Any])
 
 
 class AssumptionBroken(AssertionError):
@@ -48,6 +55,10 @@ class _Recorder:
         self.next_flush = time.monotonic() + FLUSH_SECONDS
         self.exit_pid: Optional[int] = None
         self.warned = False
+        self.run = secrets.token_hex(8)
+        self.watches: Dict[_Key, Watch] = {}
+        self.watched: Dict[_Key, int] = {}
+        self.unsaved: List[Watch] = []
 
     def locate(self) -> Path:
         if self.root is None:
@@ -69,10 +80,7 @@ class _Recorder:
         key = (code.co_filename, claim if type(claim) is str else str(claim))
         now = time.time()
         with self.lock:
-            if self.exit_pid != os.getpid():
-                self.exit_pid = os.getpid()
-                self.locate()
-                _flush_when_worker_exits()
+            self.enter()
             if key not in self.known:
                 if len(self.known) >= MAX_CLAIMS:
                     self.warn_full()
@@ -107,6 +115,51 @@ class _Recorder:
         if first_break or time.monotonic() >= self.next_flush:
             self.flush(timeout=0.25)
 
+    def enter(self) -> None:
+        if self.exit_pid != os.getpid():
+            self.exit_pid = os.getpid()
+            self.locate()
+            _flush_when_worker_exits()
+
+    def look(self, site: Tuple[str, int, str], name: str, row: object) -> None:
+        """Add one watched row."""
+        key = (site[0], name)
+        now = time.time()
+        with self.lock:
+            self.enter()
+            seen = self.watched.get(key, 0)
+            if not seen and len(self.watched) >= MAX_CLAIMS:
+                self.warn_full()
+                return
+            watch = self.watches.get(key)
+            if watch is None:
+                watch = self.watches[key] = Watch(
+                    self.relative(site[0]), clean(name), site[1], site[2],
+                    run=self.run, first_seen=now,
+                )
+            self.watched[key] = seen + 1
+            watch.last_seen = now
+            (watch.baseline if seen < _watch.BASELINE_ROWS else watch.rest).add(row)
+        if time.monotonic() >= self.next_flush:
+            self.flush(timeout=0.25)
+
+    def flush_watches(self, timeout: float) -> bool:
+        with self.lock:
+            batch, self.watches = self.watches, {}
+            unsaved, self.unsaved = self.unsaved, []
+        for w in batch.values():
+            w.baseline, w.rest = w.baseline.hashed(), w.rest.hashed()
+        todo = _store.combine_watches([*unsaved, *batch.values()])
+        if not todo:
+            return True
+        try:
+            _store.write_watches(self.locate(), todo, timeout)
+            return True
+        except (OSError, ValueError):
+            with self.lock:
+                self.unsaved = todo + self.unsaved
+            return False
+
     def relative(self, filename: str) -> str:
         path = Path(os.path.realpath(filename))
         try:
@@ -129,11 +182,12 @@ class _Recorder:
             with self.lock:
                 self.next_flush = time.monotonic() + FLUSH_SECONDS
                 batch, self.pending = self.pending, {}
+            saved = self.flush_watches(timeout)
             if not batch:
-                return True
+                return saved
             try:
                 _store.write(self.locate(), batch.values(), timeout)
-                return True
+                return saved
             except (sqlite3.Error, OSError, ValueError):
                 with self.lock:
                     for key, old in batch.items():
@@ -199,6 +253,44 @@ def farzet(
 
 
 assume = farzet
+
+
+@overload
+def watch(  # type: ignore[overload-overlap]
+    name: str, rows: _RecordT
+) -> _RecordT: ...
+@overload
+def watch(name: str, rows: Iterable[_T]) -> Iterator[_T]: ...
+def watch(name: str, rows: Any) -> Any:
+    """Pass rows through unchanged, and notice when they stop looking like the first ones.
+
+    The first run (up to 100 rows) shows what the author of the code could know: which
+    fields are always filled, which always hold a number, which have only a few values.
+    `farzet context` tells how later rows differ.
+
+    name: what one row is, as a fixed phrase, e.g. "orders".
+    rows: anything you can loop over, or a single dict when they arrive one at a time.
+    """
+    frame = sys._getframe(1)
+    site = (frame.f_code.co_filename, frame.f_lineno, frame.f_code.co_name)
+    if _watch.is_record(rows):
+        _look(site, str(name), rows)
+        return rows
+    return _watched(site, str(name), rows)
+
+
+def _watched(site: Tuple[str, int, str], name: str, rows: Iterable[_T]) -> Iterator[_T]:
+    for row in rows:
+        _look(site, name, row)
+        yield row
+
+
+def _look(site: Tuple[str, int, str], name: str, row: object) -> None:
+    if _recorder.enabled:
+        try:
+            _recorder.look(site, name, row)
+        except Exception:
+            pass  # bookkeeping must never break the host program
 
 
 def flush() -> bool:

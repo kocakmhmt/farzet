@@ -10,6 +10,10 @@ export function farzet(claim, holds) {
   return ok;
 }
 
+export function watch(name, rows) {
+  return rows;
+}
+
 export function flush() {
   return true;
 }

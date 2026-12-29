@@ -9,30 +9,33 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Union
 
 from . import __version__, _store
 from ._source import Source
 from ._store import Assumption
+from ._watch import Watch
 
 CONTEXT_LIMIT = 10
+DIFFERENCES_LIMIT = 6
 
 
 def _day(stamp: Optional[float]) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(stamp))
 
 
-def _count(n: int, word: str) -> str:
-    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+def _count(n: int, word: str, plural: str = "") -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {plural or word + 's'}"
 
 
-def _where(a: Assumption) -> str:
+def _where(a: Union[Assumption, Watch]) -> str:
     return f"{a.file}:{a.line}" + (f" in {a.function}" if a.function else "")
 
 
 def render_report(folder: Path, root: Path, broken_only: bool = False) -> str:
     items = _store.read(folder)
-    if not items:
+    watches = _store.read_watches(folder)
+    if not items and not watches:
         return "No assumptions recorded yet. Run your program first."
     source = Source(root)
     gone = [a for a in items if source.is_gone(a)]
@@ -55,16 +58,37 @@ def render_report(folder: Path, root: Path, broken_only: bool = False) -> str:
         if a.examples:
             out.append(f"    examples: {', '.join(a.examples)}")
         out.append("")
+    live_watches = [w for w in watches if not source.is_gone(w)]
+    gone_watches = [w for w in watches if w not in live_watches]
+    changed = [w for w in live_watches if w.differences()]
+    for w in changed:
+        out.append(f"✗ {w.claim}: later rows differ from the first {w.baseline.rows}")
+        out.extend(f"    {text}" for text in w.differences())
+        out.append(f"    out of {_count(w.rest.rows, 'later row')}, last {_day(w.last_seen)}")
+        out.append(f"    {_where(w)}   id {w.id}")
+        if w.seen_in:
+            out.append(f"    includes rows from: {', '.join(w.seen_in)}")
+        out.append("")
     if not broken_only:
+        for w in live_watches:
+            if w not in changed:
+                out.append(f"✓ {w.claim}")
+                out.append(f"    {_count(w.baseline.rows + w.rest.rows, 'row')} watched, "
+                           f"nothing unusual   {w.file}:{w.line}")
+                out.append("")
         for a in holding:
             out.append(f"✓ {a.claim}")
             out.append(f"    held in {_count(a.checks, 'check')}   {a.file}:{a.line}")
             out.append("")
-        if gone:
+        if gone or gone_watches:
             out.append("No longer in the code (remove with `farzet clear --gone`):")
             out.extend(f"    {a.claim}   {a.file}" for a in gone)
+            out.extend(f"    {w.claim}   {w.file}" for w in gone_watches)
             out.append("")
-    out.append(f"{_count(len(live), 'assumption')}, {len(broken)} broken")
+    total = f"{_count(len(live), 'assumption')}, {len(broken)} broken"
+    if live_watches:
+        total += f"; {_count(len(live_watches), 'watch', 'watches')}, {len(changed)} changed"
+    out.append(total)
     return "\n".join(out)
 
 
@@ -72,14 +96,29 @@ def render_context(folder: Path, root: Path) -> str:
     """What an agent sees when a session starts. Empty when all is well."""
     source = Source(root)
     broken = [a for a in _store.read(folder) if a.broken and not source.is_gone(a)]
-    if not broken:
-        return ""
-    out = [f"farzet: {_count(len(broken), 'assumption')} in this code turned out to be wrong:"]
+    watches = [w for w in _store.read_watches(folder)
+               if w.differences() and not source.is_gone(w)]
+    out: List[str] = []
+    if broken:
+        out.append(f"farzet: {_count(len(broken), 'assumption')} in this code "
+                   "turned out to be wrong:")
     for a in broken[:CONTEXT_LIMIT]:
         out.append(f'- "{a.claim}" broken {a.broken} of {_count(a.checks, "check")}, '
                    f"at {_where(a)} (id {a.id})")
     if len(broken) > CONTEXT_LIMIT:
         out.append(f"- and {len(broken) - CONTEXT_LIMIT} more")
+    for w in watches[:CONTEXT_LIMIT]:
+        out.append(f'farzet: "{w.claim}" read at {_where(w)} no longer look like the first '
+                   f"{w.baseline.rows} rows. Of {w.rest.rows} later rows (id {w.id}):")
+        differences = w.differences()
+        out.extend(f"- {text}" for text in differences[:DIFFERENCES_LIMIT])
+        if len(differences) > DIFFERENCES_LIMIT:
+            out.append(f"- and {len(differences) - DIFFERENCES_LIMIT} more")
+    if watches:
+        out.append("Nobody checked whether the code is right for such rows. Look at some of "
+                   "them, and at what the code does with them.")
+    if not out:
+        return ""
     out.append("Keep this in mind when working on that code, and mention it to the user. "
                "Details: farzet report")
     return "\n".join(out)
@@ -90,18 +129,23 @@ def _clear(args: argparse.Namespace, folder: Path, root: Path) -> int:
         print("Say what to clear: one or more ids, --gone, or --all", file=sys.stderr)
         return 2
     items = _store.read(folder)
+    watches = _store.read_watches(folder)
     if args.gone:
         source = Source(root)
         items = [a for a in items if source.is_gone(a)]
+        watches = [w for w in watches if source.is_gone(w)]
     elif args.ids:
-        unknown = set(args.ids) - {a.id for a in items}
+        unknown = set(args.ids) - {a.id for a in items} - {w.id for w in watches}
         if unknown:
             print(f"Unknown id: {', '.join(sorted(unknown))}", file=sys.stderr)
             return 2
         items = [a for a in items if a.id in args.ids]
+        watches = [w for w in watches if w.id in args.ids]
     if items:
         _store.delete(folder, items)
-    print(f"Cleared {_count(len(items), 'assumption')}")
+    # A watch cleared by id keeps what it saw, so the same rows are not reported again.
+    _store.settle_watches(folder, watches, forget=not args.ids)
+    print(f"Cleared {_count(len(items) + len(watches), 'assumption')}")
     return 0
 
 
@@ -191,8 +235,13 @@ def _report(args: argparse.Namespace, folder: Path, root: Path) -> int:
     source = Source(root)
     if args.json:
         items = [a for a in _store.read(folder) if a.broken or not args.broken]
+        found = [{"id": w.id, "gone": source.is_gone(w), "watch": w.claim, "file": w.file,
+                  "line": w.line, "first_rows": w.baseline.rows, "later_rows": w.rest.rows,
+                  "differences": w.differences()}
+                 for w in _store.read_watches(folder) if w.differences() or not args.broken]
         print(json.dumps(
-            [{"id": a.id, "gone": source.is_gone(a), **dataclasses.asdict(a)} for a in items],
+            [{"id": a.id, "gone": source.is_gone(a), **dataclasses.asdict(a)} for a in items]
+            + found,
             indent=2, ensure_ascii=False,
         ))
     else:

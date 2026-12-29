@@ -6,17 +6,13 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-export const JS_NAME = "js.json";
-export const MAX_EXAMPLES = 3;
-const MAX_TEXT = 200;
-const FORMAT = 1;
+import { clean } from "./text.js";
+import { accepted, combineWatches, parseWatches, watchToJson } from "./watch.js";
 
-/** One line, bounded length: safe to print in a report. */
-export function clean(text) {
-  const line = String(text).replace(/[\p{C}\p{Z}]+/gu, " ").trim();
-  const chars = Array.from(line);
-  return chars.length <= MAX_TEXT ? line : chars.slice(0, MAX_TEXT - 1).join("") + "…";
-}
+export const JS_NAME = "js.json";
+const WATCHES_NAME = "watches.json";
+export const MAX_EXAMPLES = 3;
+const FORMAT = 1;
 
 /** The git repository, else the nearest package, else the start directory itself. */
 export function findRoot(start = process.cwd()) {
@@ -179,6 +175,50 @@ export function readLocal(folder) {
   return existsSync(path) ? load(path).items : [];
 }
 
+/** Add a batch of watched rows. Throws if it cannot. */
+export function writeWatches(folder, batch, timeout) {
+  prepare(folder);
+  withLock(folder, timeout, () => {
+    saveWatches(folder, combineWatches([...ownWatches(folder), ...batch]));
+  });
+}
+
+function ownWatches(folder) {
+  const path = join(folder, WATCHES_NAME);
+  return existsSync(path) ? parseWatches(load(path).head.watches) : [];
+}
+
+function saveWatches(folder, watches) {
+  replaceFile(join(folder, WATCHES_NAME), dump([], { watches: watches.map(watchToJson) }));
+}
+
+/** Every watch, with imported rows compared to the first ones seen here. */
+export function readWatches(folder) {
+  const watches = ownWatches(folder);
+  for (const path of importedFiles(folder)) {
+    const { head } = load(path);
+    watches.push(...parseWatches(head.watches).map((w) => ({ ...w, seen_in: [clean(head.name)] })));
+  }
+  return combineWatches(watches).sort((a, b) =>
+    (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+}
+
+/** Expect what was seen so far from now on, or forget it. */
+export function settleWatches(folder, watches, { forget }) {
+  if (watches.length === 0) return;
+  const chosen = new Set(watches.map(keyOf));
+  const others = (list) => list.filter((watch) => !chosen.has(keyOf(watch)));
+  prepare(folder);
+  withLock(folder, 5000, () => {
+    saveWatches(folder, [...others(ownWatches(folder)), ...(forget ? [] : watches.map(accepted))]);
+  });
+  for (const path of importedFiles(folder)) {
+    const { head, items } = load(path);
+    const kept = others(parseWatches(head.watches)).map(watchToJson);
+    replaceFile(path, dump(items, { id: head.id, name: head.name, watches: kept }));
+  }
+}
+
 function importedFiles(folder) {
   const imported = join(folder, "imported");
   if (!existsSync(imported)) return [];
@@ -203,7 +243,7 @@ export function remove(folder, items) {
     const { head, items: old } = load(path);
     const kept = old.filter((item) => !keys.has(keyOf(item)));
     if (kept.length === old.length) return;
-    replaceFile(path, dump(kept, head.id ? { id: head.id, name: head.name } : {}));
+    replaceFile(path, dump(kept, head.id ? { id: head.id, name: head.name, watches: head.watches } : {}));
   };
   const own = join(folder, JS_NAME);
   if (existsSync(own)) withLock(folder, 5000, () => rewrite(own));
@@ -217,7 +257,8 @@ export function exportSummary(folder, name, examples) {
   if (!existsSync(idFile)) writeFileSync(idFile, randomBytes(8).toString("hex"));
   const id = readFileSync(idFile, "utf8").trim();
   const items = readLocal(folder).map((a) => (examples ? a : { ...a, examples: [] }));
-  return dump(items, { id, name: clean(name ?? `copy ${id.slice(0, 6)}`) });
+  const watches = ownWatches(folder).map(watchToJson);
+  return dump(items, { id, name: clean(name ?? `copy ${id.slice(0, 6)}`), watches });
 }
 
 /** Store a summary, replacing an earlier one from the same copy. */
@@ -225,10 +266,13 @@ export function importSummary(folder, text, under = "") {
   const { head, items } = parse(text);
   if (!/^[0-9a-f]{16}$/.test(head.id)) throw new Error("not made by `farzet export`");
   const prefix = under.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
-  const placed = prefix ? items.map((a) => ({ ...a, file: `${prefix}/${a.file}` })) : items;
+  const place = (a) => (prefix ? { ...a, file: `${prefix}/${a.file}` } : a);
+  const watches = parseWatches(head.watches).map(place);
   const name = clean(head.name ?? head.id);
   prepare(folder);
   mkdirSync(join(folder, "imported"), { recursive: true });
-  replaceFile(join(folder, "imported", `${head.id}.json`), dump(placed, { id: head.id, name }));
-  return { name, count: items.length };
+  replaceFile(join(folder, "imported", `${head.id}.json`), dump(items.map(place), {
+    id: head.id, name, watches: watches.map(watchToJson),
+  }));
+  return { name, count: items.length + watches.length };
 }
