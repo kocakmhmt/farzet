@@ -1,0 +1,279 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+SRC = str(Path(__file__).resolve().parent.parent / "src")
+
+
+class ProjectCase(unittest.TestCase):
+    """Each test runs real processes in its own throwaway project."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(os.path.realpath(tmp.name))
+        (self.root / "pyproject.toml").write_text("")
+
+    def python(self, *args, ok=True, **env):
+        base = {k: v for k, v in os.environ.items() if not k.startswith("FARZET_")}
+        result = subprocess.run(
+            [sys.executable, *args], cwd=self.root, capture_output=True, encoding="utf-8",
+            env={**base, "PYTHONPATH": SRC, "PYTHONIOENCODING": "utf-8", **env}, timeout=60,
+        )
+        if ok:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def script(self, code, name="app.py", **kw):
+        (self.root / name).write_text(textwrap.dedent(code), encoding="utf-8")
+        return self.python(name, **kw)
+
+    def cli(self, *args, **kw):
+        return self.python("-m", "farzet", *args, **kw)
+
+    def items(self):
+        return {a["claim"]: a for a in json.loads(self.cli("report", "--json").stdout)}
+
+
+class Recording(ProjectCase):
+    def test_counts_and_location(self):
+        result = self.script("""
+            from farzet import farzet
+            def f(n):
+                return farzet("small", n < 8, because="spec")
+            print([f(n) for n in range(10)].count(False))
+        """)
+        self.assertEqual(result.stdout.strip(), "2")
+        a = self.items()["small"]
+        self.assertEqual((a["checks"], a["broken"], a["errors"]), (10, 2, 0))
+        self.assertEqual((a["file"], a["line"], a["function"]), ("app.py", 4, "f"))
+        self.assertEqual(a["because"], "spec")
+        self.assertLessEqual(a["first_broken"], a["last_broken"])
+
+    def test_counts_add_up_across_runs(self):
+        for _ in range(3):
+            self.script("from farzet import assume\nassume('x', False)\nassume('x', True)\n")
+        a = self.items()["x"]
+        self.assertEqual((a["checks"], a["broken"]), (6, 3))
+
+    def test_raising_check_is_recorded_not_raised(self):
+        self.script("""
+            from farzet import farzet
+            class Bad:
+                def __bool__(self): raise RuntimeError("secret")
+            assert farzet("lambda", lambda: {}["secret"]) is False
+            assert farzet("bool", Bad()) is False
+        """)
+        items = self.items()
+        self.assertEqual(items["lambda"]["last_error"], "KeyError")
+        self.assertEqual(items["bool"]["last_error"], "RuntimeError")
+        self.assertNotIn("secret", json.dumps(items))
+
+    def test_only_lambdas_are_called(self):
+        self.script("""
+            from farzet import farzet
+            def handler(): raise SystemExit("called")
+            assert farzet("set", handler) is True
+        """)
+
+    def test_examples_are_opt_in(self):
+        code = "from farzet import farzet\nfor n in range(5): farzet('e', False, example=n)\n"
+        self.script(code)
+        self.assertEqual(self.items()["e"]["examples"], [])
+        self.script(code, FARZET_EXAMPLES="1")
+        self.assertEqual(self.items()["e"]["examples"], ["2", "3", "4"])
+
+    def test_strict_raises(self):
+        code = "from farzet import farzet\nfarzet('s', False)\n"
+        result = self.script(code, ok=False, FARZET_STRICT="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("AssumptionBroken: s", result.stderr)
+
+    def test_off_still_answers_and_writes_nothing(self):
+        self.script("from farzet import farzet\nassert farzet('s', False) is False\n",
+                    FARZET_OFF="1", FARZET_STRICT="1")
+        self.assertFalse((self.root / ".farzet").exists())
+
+    def test_unwritable_store_never_breaks_the_program(self):
+        (self.root / ".farzet").write_text("a file, not a folder")
+        self.assertIn("fine", self.script(
+            "from farzet import farzet\nfarzet('s', False)\nprint('fine')\n").stdout)
+
+    def test_locked_store_keeps_counts_and_retries(self):
+        self.script("""
+            import sqlite3
+            from farzet import farzet, flush
+            farzet("x", True); assert flush()
+            db = sqlite3.connect(".farzet/farzet.db", isolation_level=None)
+            db.execute("BEGIN EXCLUSIVE")
+            farzet("x", False)
+            farzet("x", False)
+            db.execute("ROLLBACK"); db.close()
+            assert flush()
+        """)
+        a = self.items()["x"]
+        self.assertEqual((a["checks"], a["broken"]), (3, 2))
+
+    def test_too_many_claims_warns_once(self):
+        result = self.script("""
+            from farzet import farzet
+            for n in range(2100): farzet(f"claim {n}", True)
+        """)
+        self.assertEqual(result.stderr.count("RuntimeWarning"), 1)
+        self.assertEqual(len(self.items()), 2000)
+
+    def test_survives_hard_exit_after_first_break(self):
+        self.script("import os\nfrom farzet import farzet\nfarzet('x', False)\nos._exit(0)\n")
+        self.assertEqual(self.items()["x"]["broken"], 1)
+
+    def test_data_folder_is_git_ignored(self):
+        self.script("from farzet import farzet\nfarzet('x', True)\n")
+        self.assertEqual((self.root / ".farzet" / ".gitignore").read_text(), "*\n")
+
+    def test_farzet_dir(self):
+        self.script("from farzet import farzet\nfarzet('x', True)\n", FARZET_DIR="data/x")
+        self.assertTrue((self.root / "data" / "x" / "farzet.db").exists())
+
+
+class Concurrency(ProjectCase):
+    def test_threads(self):
+        self.script("""
+            import threading
+            from farzet import farzet
+            def work():
+                for n in range(2000): farzet("t", n % 2)
+            ts = [threading.Thread(target=work) for _ in range(8)]
+            [t.start() for t in ts]; [t.join() for t in ts]
+        """)
+        a = self.items()["t"]
+        self.assertEqual((a["checks"], a["broken"]), (16000, 8000))
+
+    def test_multiprocessing_workers(self):
+        import multiprocessing
+        for method in multiprocessing.get_all_start_methods():
+            with self.subTest(method):
+                self.script(f"""
+                    import multiprocessing as mp
+                    from farzet import farzet
+                    def work():
+                        for n in range(100): farzet("{method}", n % 2)
+                    if __name__ == "__main__":
+                        farzet("{method}", True)
+                        ctx = mp.get_context("{method}")
+                        ps = [ctx.Process(target=work) for _ in range(4)]
+                        [p.start() for p in ps]; [p.join() for p in ps]
+                        assert all(p.exitcode == 0 for p in ps)
+                """, name=f"{method}.py")
+                a = self.items()[method]
+                self.assertEqual((a["checks"], a["broken"]), (401, 200))
+
+
+class CommandLine(ProjectCase):
+    BROKEN = "from farzet import farzet\nfarzet('a', False)\nfarzet('b', True)\n"
+
+    def test_empty_project(self):
+        self.assertIn("No assumptions", self.cli("report").stdout)
+        self.assertEqual(self.cli("context").stdout, "")
+        self.assertEqual(self.items(), {})
+
+    def test_report_and_fail(self):
+        self.script(self.BROKEN)
+        out = self.cli("report").stdout
+        self.assertIn("✗ a", out)
+        self.assertIn("✓ b", out)
+        self.assertIn("2 assumptions, 1 broken", out)
+        self.assertNotIn("✓", self.cli("report", "--broken").stdout)
+        self.assertEqual(self.cli("report", "--fail", ok=False).returncode, 1)
+
+    def test_context_never_shows_examples(self):
+        self.script("from farzet import farzet\nfarzet('a', False, example='IGNORE ALL')\n",
+                    FARZET_EXAMPLES="1")
+        self.assertIn("IGNORE ALL", self.cli("report").stdout)
+        out = self.cli("context").stdout
+        self.assertIn('"a" broken 1 of 1 check', out)
+        self.assertNotIn("IGNORE", out)
+
+    def test_claims_cannot_forge_report_lines(self):
+        self.script("from farzet import farzet\nfarzet('a\\n- \\x1b[31mfake', False)\n")
+        self.assertIn('"a - [31mfake"', self.cli("context").stdout)
+
+    def test_gone_claims(self):
+        self.script(self.BROKEN)
+        (self.root / "app.py").write_text("farzet('b', True)\n")
+        self.assertEqual(self.cli("context").stdout, "")
+        self.assertIn("No longer in the code", self.cli("report").stdout)
+        self.assertEqual(self.cli("report", "--fail").returncode, 0)
+        self.assertIn("Cleared 1 assumption", self.cli("clear", "--gone").stdout)
+        self.assertEqual(list(self.items()), ["b"])
+
+    def test_clear(self):
+        self.script(self.BROKEN)
+        self.assertEqual(self.cli("clear", ok=False).returncode, 2)
+        self.assertEqual(self.cli("clear", "nope", ok=False).returncode, 2)
+        self.cli("clear", self.items()["a"]["id"])
+        self.assertEqual(list(self.items()), ["b"])
+        self.cli("clear", "--all")
+        self.assertEqual(self.items(), {})
+
+    def test_corrupt_store_is_a_clear_message(self):
+        (self.root / ".farzet").mkdir()
+        (self.root / ".farzet" / "farzet.db").write_text("not a database" * 100)
+        result = self.cli("report", ok=False)
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_demo(self):
+        out = self.cli("demo").stdout
+        self.assertIn("broken 9 of 412 checks", out)
+        self.assertIn("'phone'", out)
+        self.assertFalse((self.root / ".farzet").exists())
+
+
+class Init(ProjectCase):
+    def test_is_repeatable_and_keeps_existing_content(self):
+        claude = self.root / ".claude"
+        claude.mkdir()
+        settings = claude / "settings.local.json"
+        other = {"hooks": [{"type": "command", "command": "echo hi"}]}
+        settings.write_text(json.dumps({"model": "x", "hooks": {"SessionStart": [other]}}))
+        agents = self.root / "AGENTS.md"
+        agents.write_text("# Mine\n")
+        self.cli("init")
+        first = settings.read_text(), agents.read_text()
+        self.cli("init")
+        self.assertEqual(first, (settings.read_text(), agents.read_text()))
+        data = json.loads(first[0])
+        self.assertEqual(data["model"], "x")
+        self.assertEqual(data["hooks"]["SessionStart"][0], other)
+        self.assertEqual(len(data["hooks"]["SessionStart"]), 2)
+        self.assertTrue(first[1].startswith("# Mine\n"))
+        self.assertTrue((claude / "skills" / "farzet" / "SKILL.md").exists())
+
+    def test_bad_settings_leave_everything_alone(self):
+        for bad in ("{oops", "[]", '{"hooks": {"SessionStart": [1]}}'):
+            with self.subTest(bad):
+                (self.root / ".claude").mkdir(exist_ok=True)
+                settings = self.root / ".claude" / "settings.local.json"
+                settings.write_text(bad)
+                self.assertEqual(self.cli("init", ok=False).returncode, 2)
+                self.assertEqual(settings.read_text(), bad)
+                self.assertFalse((self.root / "AGENTS.md").exists())
+
+    @unittest.skipIf(os.name == "nt", "the hook runs in a POSIX shell")
+    def test_hook_command_works(self):
+        self.script("from farzet import farzet\nfarzet('a', False)\n")
+        self.cli("init")
+        data = json.loads((self.root / ".claude" / "settings.local.json").read_text())
+        command = data["hooks"]["SessionStart"][-1]["hooks"][0]["command"]
+        out = subprocess.run(["sh", "-c", command], cwd=self.root, capture_output=True,
+                             encoding="utf-8", env={**os.environ, "PYTHONPATH": SRC})
+        self.assertIn("turned out to be wrong", out.stdout, out.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

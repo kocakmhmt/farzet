@@ -1,0 +1,52 @@
+# farzet
+
+**Kod yazan ajanın tahmin yürütür. farzet bu tahminleri kodun çalışırken sınar, yanlış çıkanları ajana söyler.**
+
+Python 3.9+ · bağımlılık yok · [English](README.md)
+
+![farzet demo](docs/demo.svg)
+
+Ajan `user.email.lower()` yazar, çünkü her kullanıcının e-postası vardır. Testler
+geçer. Üç hafta sonra biri telefonla kaydolur ve bunun bir tahmin olduğunu kimse
+hatırlamaz.
+
+farzet ile tahmin, kodun bir parçası olur:
+
+```python
+from farzet import farzet
+
+farzet("her kullanıcının e-postası var", user.email is not None,
+       because="kayıt formu zorunlu tutuyor")
+```
+
+Hata fırlatmaz, sayar. Ajan projeyi bir daha açtığında tahminin 412 kontrolün
+9'unda yanlış çıktığını, dosya ve satır numarasıyla öğrenir.
+
+## Dene
+
+```bash
+pip install git+https://github.com/kocakmhmt/farzet
+farzet demo
+```
+
+## Projene ekle
+
+```bash
+farzet init
+```
+
+Bu komut ajanına varsayımları ne zaman ve nasıl kaydedeceğini öğretir. Claude Code
+için bir beceri ve oturum başında çalışan bir hook, diğer ajanlar için `AGENTS.md`
+yazar. Var olan içeriğe dokunmaz.
+
+| Komut | |
+|---|---|
+| `farzet report` | tüm varsayımlar, önce bozulanlar |
+| `farzet report --fail` | bozulan varsa 1 koduyla çıkar (CI için) |
+| `farzet context` | ajan için kısa özet, sorun yoksa sessiz |
+| `farzet clear ID` | düzelttiğin varsayımı siler |
+
+Veriler projendeki `.farzet/` klasöründe kalır, hiçbir yere gönderilmez. Gerçek
+değerler, sen `FARZET_EXAMPLES=1` ile açmadıkça kaydedilmez.
+
+Ayarlar ve ayrıntılar [İngilizce README](README.md)'de. Lisans: MIT.

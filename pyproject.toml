@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "farzet"
+description = "Coding agents guess. farzet checks the guesses while your code runs and tells the agent which ones were wrong."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { file = "LICENSE" }
+authors = [{ name = "Mehmet KOÇAK" }]
+keywords = ["ai-agents", "coding-agents", "assumptions", "assertions", "claude-code", "observability"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Debuggers",
+    "Typing :: Typed",
+]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/kocakmhmt/farzet"
+Issues = "https://github.com/kocakmhmt/farzet/issues"
+
+[project.scripts]
+farzet = "farzet.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "farzet.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+farzet = ["py.typed"]

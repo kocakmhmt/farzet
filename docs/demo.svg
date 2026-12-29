@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 402" role="img" aria-label="Output of farzet demo">
+<style>
+text { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+.txt { fill: #d7dce2 } .dim { fill: #98a2ae } .cmd { fill: #fff; font-weight: 700 }
+.bad { fill: #ff8078; font-weight: 700 } .good { fill: #6fd68b; font-weight: 700 }
+</style>
+<rect width="760" height="402" rx="10" fill="#15191e"/>
+<circle cx="26" cy="24" r="6" fill="#ff5f57"/><circle cx="46" cy="24" r="6" fill="#febc2e"/><circle cx="66" cy="24" r="6" fill="#28c840"/>
+<text class="cmd" x="24" y="64" xml:space="preserve">$ farzet demo</text>
+<text class="txt" x="24" y="86" xml:space="preserve">An agent wrote sign_up() and guessed that every user has an email.</text>
+<text class="txt" x="24" y="108" xml:space="preserve">Its test passes: welcome mail sent</text>
+<text class="txt" x="24" y="130" xml:space="preserve">Now 411 real users arrive, and some of them signed up by phone...</text>
+<text class="txt" x="24" y="152" xml:space="preserve"></text>
+<text class="bad" x="24" y="174" xml:space="preserve">✗ every user has an email</text>
+<text class="dim" x="24" y="196" xml:space="preserve">    broken 9 of 412 checks, first 2026-12-29, last 2026-12-29</text>
+<text class="dim" x="24" y="218" xml:space="preserve">    farzet/_demo.py:14 in sign_up   id 4e9e207d</text>
+<text class="dim" x="24" y="240" xml:space="preserve">    believed because: the signup form requires it</text>
+<text class="dim" x="24" y="262" xml:space="preserve">    examples: &#x27;phone&#x27;, &#x27;phone&#x27;, &#x27;phone&#x27;</text>
+<text class="txt" x="24" y="284" xml:space="preserve"></text>
+<text class="good" x="24" y="306" xml:space="preserve">✓ names are never empty</text>
+<text class="dim" x="24" y="328" xml:space="preserve">    held in 403 checks   farzet/_demo.py:21</text>
+<text class="txt" x="24" y="350" xml:space="preserve"></text>
+<text class="txt" x="24" y="372" xml:space="preserve">2 assumptions, 1 broken</text>
+</svg>
