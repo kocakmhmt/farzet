@@ -17,7 +17,7 @@ from ._store import Assumption
 from ._watch import Watch
 
 CONTEXT_LIMIT = 10
-DIFFERENCES_LIMIT = 6
+DIFFERENCES_LIMIT = 8
 
 
 def _day(stamp: Optional[float]) -> str:

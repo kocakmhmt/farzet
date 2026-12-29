@@ -13,7 +13,7 @@ import * as store from "./store.js";
 import { differences, watchId } from "./watch.js";
 
 const CONTEXT_LIMIT = 10;
-const DIFFERENCES_LIMIT = 6;
+const DIFFERENCES_LIMIT = 8;
 const HELP = `Find out which of your code's assumptions are wrong.
 
   farzet demo                    see it work, in a few seconds

@@ -186,50 +186,50 @@ class Watch:
                        seen_in=[])
 
     def differences(self) -> List[str]:
-        """How later rows differ from the first ones, rarest first."""
+        """How later rows differ from the first ones."""
         first, rest = self.baseline, self.rest
         if first.rows < ENOUGH_ROWS or not rest.rows:
             return []
-        found: List[Tuple[int, str]] = []
-        late: List[Tuple[str, int]] = []
-        varied: List[str] = []
-        for name, before in first.fields.items():
+        found: Dict[str, List[Tuple[str, int]]] = {sort: [] for sort in _SORTS}
+        # Fields with text come first: they tell what a row is, numbers vary by nature.
+        for name, before in sorted(first.fields.items(), key=lambda f: "text" not in f[1].kinds):
             now = rest.fields.get(name)
             if now is None:
                 if rest.wide:
                     continue
                 now = Field()
-            if not before.kinds:
-                if now.kinds:
-                    late.append((name, now.filled))
-                continue
-            for n, text in _compare(first, before, rest, now):
-                if n:
-                    found.append((n, f'"{name}" {text}'))
-                else:
-                    varied.append(name)
-        if len(late) <= GROUP_ABOVE:
-            found.extend((n, f'"{name}" was always empty, now filled in {n}') for name, n in late)
-            late = []
-        lines = [text for _, text in sorted(found, key=lambda pair: pair[0])]
-        new = [] if first.wide else [
-            name for name, f in rest.fields.items() if f.kinds and name not in first.fields]
-        if new:
-            lines.append(f"{_fields(len(new))} not in the first rows{_such_as(new)}")
-        if len(varied) > GROUP_ABOVE:
-            lines.append(f"{_fields(len(varied))} with few values before, many now"
-                         + _such_as(varied))
-        else:
-            lines.extend(f'"{name}" has many new values' for name in varied)
-        if late:
-            lines.append(f"{_fields(len(late))} always empty before, filled now"
-                         + _such_as([name for name, _ in late]))
-        return lines
+            for sort, n in _compare(first, before, rest, now):
+                found[sort].append((name, n))
+        if not first.wide:
+            found["added"] = [(name, f.filled) for name, f in rest.fields.items()
+                              if f.kinds and name not in first.fields]
+        single: List[Tuple[int, str]] = []
+        grouped: List[str] = []
+        for sort, (one, many) in _SORTS.items():
+            names = [name for name, _ in found[sort]]
+            if one and len(names) <= GROUP_ABOVE:
+                single.extend((n, f'"{name}" {one} {n}') for name, n in found[sort])
+            elif names:
+                grouped.append(f"{_fields(len(names))} {many}{_such_as(names)}")
+        return [text for _, text in sorted(single, key=lambda pair: pair[0])] + grouped
 
     def to_json(self) -> Dict[str, Any]:
         row = asdict(self)
         del row["seen_in"]
         return row
+
+
+# Each sort of difference: the text for one field, and for several.
+_SORTS = {
+    "empty": ("is empty in", "empty in some"),
+    "not a number": ("is not a number in", "not a number in some"),
+    "type": ("has another type in", "with another type in some"),
+    "negative": ("is negative in", "negative in some"),
+    "values": ("has new values in", "with new values in some"),
+    "added": ("", "not in the first rows"),
+    "varied": ("", "with few values before, many now"),
+    "filled": ("was always empty, now filled in", "always empty before, filled now"),
+}
 
 
 def _fields(n: int) -> str:
@@ -244,21 +244,24 @@ def _such_as(names: List[str]) -> str:
     return (": " if len(plain) == len(names) else ", such as ") + ", ".join(plain)
 
 
-def _compare(first: Profile, before: Field, rest: Profile, now: Field) -> Iterator[Tuple[int, str]]:
-    """How often each difference was seen, or 0 for too many new values to count."""
+def _compare(first: Profile, before: Field, rest: Profile, now: Field) -> Iterator[Tuple[str, int]]:
+    if not before.kinds:
+        if now.kinds:
+            yield "filled", now.filled
+        return
     empty = rest.rows - now.filled
     if before.filled == first.rows and empty > 0:
-        yield empty, f"is empty in {empty}"
+        yield "empty", empty
     other = sum(n for kind, n in now.kinds.items() if kind not in before.kinds)
     if set(before.kinds) == {"number"} and other:
-        yield other, f"is not a number in {other}"
+        yield "not a number", other
         return
     if set(before.kinds) == {"text"}:
         other -= now.kinds.get("number", 0)  # a name can look like a number
     if other > 0:
-        yield other, f"has another type in {other}"
+        yield "type", other
     if before.kinds.get("number") and not before.negative and now.negative:
-        yield now.negative, f"is negative in {now.negative}"
+        yield "negative", now.negative
     # Few values, each seen often enough that a new one means something. Numbers vary
     # by nature, so for them only a constant counts.
     if before.values is None or before.filled < ENOUGH_ROWS * len(before.values):
@@ -266,11 +269,11 @@ def _compare(first: Profile, before: Field, rest: Profile, now: Field) -> Iterat
     if "number" in before.kinds and len(before.values) > 1:
         return
     if now.values is None:
-        yield 0, ""
+        yield "varied", now.filled
         return
     new = sum(n for value, n in now.values.items() if value not in before.values)
     if new:
-        yield new, f"has new values in {new}"
+        yield "values", new
 
 
 def parse(rows: object) -> List[Watch]:

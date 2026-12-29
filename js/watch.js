@@ -166,44 +166,46 @@ export function watchId(watch) {
     .digest("hex").slice(0, 8);
 }
 
-/** How later rows differ from the first ones, rarest first. */
+/** How later rows differ from the first ones. */
 export function differences({ baseline, rest }) {
   if (baseline.rows < ENOUGH_ROWS || rest.rows === 0) return [];
-  const found = [];
-  const varied = [];
-  let late = [];
-  for (const [name, before] of baseline.fields) {
+  const found = Object.fromEntries(Object.keys(SORTS).map((sort) => [sort, []]));
+  // Fields with text come first: they tell what a row is, numbers vary by nature.
+  const isNumeric = ([, field]) => Number(!field.kinds.has("text"));
+  for (const [name, before] of [...baseline.fields].sort((a, b) => isNumeric(a) - isNumeric(b))) {
     const now = rest.fields.get(name) ?? (rest.wide ? null : emptyField());
     if (!now) continue;
-    if (before.kinds.size === 0) {
-      if (now.kinds.size) late.push([name, filled(now)]);
-      continue;
+    for (const [sort, n] of compare(baseline, before, rest, now)) found[sort].push([name, n]);
+  }
+  if (!baseline.wide) {
+    found.added = [...rest.fields]
+      .filter(([name, field]) => field.kinds.size && !baseline.fields.has(name))
+      .map(([name, field]) => [name, filled(field)]);
+  }
+  const single = [];
+  const grouped = [];
+  for (const [sort, [one, many]] of Object.entries(SORTS)) {
+    const names = found[sort].map(([name]) => name);
+    if (one && names.length <= GROUP_ABOVE) {
+      single.push(...found[sort].map(([name, n]) => [n, `"${name}" ${one} ${n}`]));
+    } else if (names.length) {
+      grouped.push(`${countFields(names)} ${many}${suchAs(names)}`);
     }
-    for (const [n, text] of compare(baseline, before, rest, now)) {
-      if (n) found.push([n, `"${name}" ${text}`]);
-      else varied.push(name);
-    }
   }
-  if (late.length <= GROUP_ABOVE) {
-    found.push(...late.map(([name, n]) => [n, `"${name}" was always empty, now filled in ${n}`]));
-    late = [];
-  }
-  const lines = found.sort((a, b) => a[0] - b[0]).map(([, text]) => text);
-  const added = baseline.wide ? []
-    : [...rest.fields].filter(([name, field]) => field.kinds.size && !baseline.fields.has(name))
-      .map(([name]) => name);
-  if (added.length) lines.push(`${countFields(added)} not in the first rows${suchAs(added)}`);
-  if (varied.length > GROUP_ABOVE) {
-    lines.push(`${countFields(varied)} with few values before, many now${suchAs(varied)}`);
-  } else {
-    lines.push(...varied.map((name) => `"${name}" has many new values`));
-  }
-  if (late.length) {
-    const names = late.map(([name]) => name);
-    lines.push(`${countFields(names)} always empty before, filled now${suchAs(names)}`);
-  }
-  return lines;
+  return [...single.sort((a, b) => a[0] - b[0]).map(([, text]) => text), ...grouped];
 }
+
+// Each sort of difference: the text for one field, and for several.
+const SORTS = {
+  empty: ["is empty in", "empty in some"],
+  "not a number": ["is not a number in", "not a number in some"],
+  type: ["has another type in", "with another type in some"],
+  negative: ["is negative in", "negative in some"],
+  values: ["has new values in", "with new values in some"],
+  added: ["", "not in the first rows"],
+  varied: ["", "with few values before, many now"],
+  filled: ["was always empty, now filled in", "always empty before, filled now"],
+};
 
 const countFields = ({ length }) => (length === 1 ? "1 field" : `${length} fields`);
 
@@ -216,29 +218,33 @@ function suchAs(names) {
 
 function* compare(first, before, rest, now) {
   const seen = filled(now);
+  if (before.kinds.size === 0) {
+    if (seen) yield ["filled", seen];
+    return;
+  }
   const empty = rest.rows - seen;
-  if (filled(before) === first.rows && empty > 0) yield [empty, `is empty in ${empty}`];
+  if (filled(before) === first.rows && empty > 0) yield ["empty", empty];
   let other = 0;
   for (const [kind, n] of now.kinds) if (!before.kinds.has(kind)) other += n;
   const only = before.kinds.size === 1 ? [...before.kinds.keys()][0] : "";
   if (only === "number" && other) {
-    yield [other, `is not a number in ${other}`];
+    yield ["not a number", other];
     return;
   }
   if (only === "text") other -= now.kinds.get("number") ?? 0; // a name can look like a number
-  if (other > 0) yield [other, `has another type in ${other}`];
+  if (other > 0) yield ["type", other];
   if (before.kinds.has("number") && !before.negative && now.negative) {
-    yield [now.negative, `is negative in ${now.negative}`];
+    yield ["negative", now.negative];
   }
   if (!before.values || filled(before) < ENOUGH_ROWS * before.values.size) return;
   if (before.kinds.has("number") && before.values.size > 1) return;
   if (!now.values) {
-    yield [0, ""]; // too many to count
+    yield ["varied", seen];
     return;
   }
   let fresh = 0;
   for (const [value, n] of now.values) if (!before.values.has(value)) fresh += n;
-  if (fresh) yield [fresh, `has new values in ${fresh}`];
+  if (fresh) yield ["values", fresh];
 }
 
 export function watchToJson({ seen_in, ...watch }) {
