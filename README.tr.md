@@ -35,9 +35,12 @@ farzet demo
 programı yazdırdık. 10.393 satırlık tam dosyada üç programda da aynı iki tahmin
 bozuldu. Biri "her satır bir depremdir" idi, 143 satır değildi.
 
-Sonra altı yeni ajana veri hakkında ne bilindiğini sorduk. farzet kaydını gören üçü iki
-gerçeği de söyledi, yalnızca kodu gören üçü bunları ancak tahmin olarak sunabildi.
-Küçük bir deneme ve bir hatayı önlemedi: [yöntem ve sınırları](docs/experiment/README.md) (İngilizce).
+Sonra altı ajan aynı veri için ikinci bir program yazdı. Ölçütü onlar başlamadan önce
+belirledik. Yanlış çıkmış bir tahmini farzet kaydını gören **3 ajanın hiçbiri**
+tekrarlamadı, görmeyen **3 ajanın üçü de** tekrarladı.
+
+Küçük bir deneme ve bir hatayı önlemedi, programların hepsi iki durumda da doğru sonuç
+verdi: [yöntem ve sınırları](docs/experiment/README.md) (İngilizce).
 
 ## Projene ekle
 
@@ -56,7 +59,8 @@ yazar. Var olan içeriğe dokunmaz.
 | `farzet context` | ajan için kısa özet, sorun yoksa sessiz |
 | `farzet clear ID` | düzelttiğin varsayımı siler |
 
-Veriler projendeki `.farzet/` klasöründe kalır, hiçbir yere gönderilmez. Gerçek
+Veriler projendeki `.farzet/` klasöründe kalır, hiçbir yere gönderilmez. Başka bir
+kopyaya, worktree'ye veya sunucuya da kendiliğinden taşınmaz. Gerçek
 değerler, sen `FARZET_EXAMPLES=1` ile açmadıkça kaydedilmez.
 
 Ayarlar ve ayrıntılar [İngilizce README](README.md)'de. Lisans: MIT.

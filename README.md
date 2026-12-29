@@ -89,16 +89,23 @@ We gave three Claude agents five rows of real earthquake data and had them write
 summary program with farzet. On the full file of 10,393 rows, the same two guesses
 broke in all three programs, among them "every row is an earthquake" (143 are not).
 
-Then six fresh agents were asked what is known about the data. The three that saw
-farzet's record all stated both facts. The three that had only the code could offer
-them only as guesses. It is a small test with real limits, and it did not catch a bug:
-[method, results and caveats](docs/experiment/README.md).
+Then six other agents wrote a second program for the same data. We fixed how to judge
+the result before they started:
+
+| | Repeated a guess that had already broken |
+|---|---|
+| With farzet's record | **0 of 3** |
+| Without it | **3 of 3** |
+
+It is a small test with real limits, and it did not catch a bug: every program gave the
+right output either way. [Method, results and caveats](docs/experiment/README.md).
 
 ## Good to know
 
 - **Where data goes.** Into a SQLite file in `.farzet/`, which ignores itself in
-  git. Nothing is sent anywhere. If your program runs on another machine, run
-  `farzet report` there, or copy the folder over.
+  git. Nothing is sent anywhere. It also does not travel: another clone,
+  git worktree, container or server has its own record. Run `farzet report` there, copy
+  the folder over, or point `FARZET_DIR` of several worktrees at one folder.
 - **What is stored.** Claims, reasons, code locations, counts and times. Values are
   stored only if you turn on examples, and `farzet context` never shows them to an
   agent: text typed by a stranger should not become an instruction.

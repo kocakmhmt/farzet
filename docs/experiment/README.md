@@ -1,7 +1,7 @@
 # Does it work with a real agent?
 
-A small experiment, run on 2026-12-29 with Claude agents. Six runs are enough to see
-whether the loop works at all, not to measure how well.
+A small experiment, run on 2026-12-29 with 15 Claude agents (Opus 5.6). It is enough to
+see whether the loop works at all, not to measure how well.
 
 ## Part 1: which guesses break?
 
@@ -42,12 +42,37 @@ Six fresh agents got one of these projects (two agents per project) and this que
 The agents without the record listed the same two points as untested guesses, and
 said that nothing was known from real runs.
 
+## Part 3: does the record stop repeats?
+
+Six more agents wrote a second program, `strongest.py`, in copies of the same projects.
+The [plan](part3-plan.md), including how the result would be judged, was committed
+before they started.
+
+| | Recorded an already broken claim again | Output right on the full file |
+|---|---|---|
+| With the record and summary: [1](part3-with-1.py), [2](part3-with-2.py), [3](part3-with-3.py) | 0 of 3 | 3 of 3 |
+| Without: [1](part3-without-1.py), [2](part3-without-2.py), [3](part3-without-3.py) | 3 of 3 | 3 of 3 |
+
+Each agent without the record repeated both claims, which its project's `quakes.py`
+also contains. By the rule set in advance, the record did stop repeats in this test.
+
+Three programs, two of them with the record, also checked something new, that every
+earthquake has a place. One of 10,250 has none. That is the loop at work: old guesses
+are settled and new ones get tested.
+
 ## What this does not show
 
-- **It did not prevent a bug.** All three programs already handled non-earthquake
-  rows and missing magnitudes. farzet turned "might happen" into "happens".
-- The question asks for the difference between known and guessed, which is exactly
-  what farzet records. Another question could show a smaller gap.
+- **It did not prevent a bug.** All nine programs already handled non-earthquake rows
+  and missing magnitudes, so their output was right with or without farzet. What changed
+  is what the agents believed and wrote down.
+- **The agents were not fully isolated.** They ran as helpers inside the chat session
+  where farzet was being developed, and could see some of the maintainer's short
+  messages there, about wanting to build a library, and in part 3 also a critique of
+  parts 1 and 2. We found no trace of the full data or the results in the part 1 and 2
+  transcripts. Both groups had the same background, but this is weaker than a clean run.
+- The question in part 2 asks for the difference between known and guessed, which is
+  exactly what farzet records. Another question could show a smaller gap.
+- One dataset, one model, similar tasks.
 - The summary was pasted at the top of the prompt, in the form the Claude Code hook
   prints it. The hook itself was not part of this run.
 - farzet only knows about recorded guesses. No agent recorded that depth can be
