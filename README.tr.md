@@ -2,7 +2,7 @@
 
 **Kod yazan ajanın tahmin yürütür. farzet bu tahminleri kodun çalışırken sınar, yanlış çıkanları ajana söyler.**
 
-Python 3.9+ · bağımlılık yok · [English](README.md)
+Python 3.9+ · Node.js 22+ · bağımlılık yok · [English](README.md)
 
 ![farzet demo](docs/demo.svg)
 
@@ -24,9 +24,18 @@ Hata fırlatmaz, sayar. Ajan projeyi bir daha açtığında tahminin 412 kontrol
 
 ## Dene
 
+Python:
+
 ```bash
 pip install git+https://github.com/kocakmhmt/farzet
 farzet demo
+```
+
+JavaScript ve TypeScript:
+
+```bash
+npm install github:kocakmhmt/farzet
+npx farzet demo
 ```
 
 ## İşe yarıyor mu?
@@ -57,10 +66,20 @@ yazar. Var olan içeriğe dokunmaz.
 | `farzet report` | tüm varsayımlar, önce bozulanlar |
 | `farzet report --fail` | bozulan varsa 1 koduyla çıkar (CI için) |
 | `farzet context` | ajan için kısa özet, sorun yoksa sessiz |
+| `farzet export`, `farzet import` | özeti sunucudan kendi bilgisayarına taşır |
 | `farzet clear ID` | düzelttiğin varsayımı siler |
 
+Tahminler çoğu zaman sunucuda bozulur. Oradaki özeti ajanına şöyle taşırsın:
+
+```bash
+farzet export production.json --name production     # sunucuda
+farzet import production.json                       # kendi projende
+```
+
+Aynı makineden tekrar içe aktarmak eskisinin yerine geçer, sayılar iki kez eklenmez.
+
 Veriler projendeki `.farzet/` klasöründe kalır, hiçbir yere gönderilmez. Başka bir
-kopyaya, worktree'ye veya sunucuya da kendiliğinden taşınmaz. Gerçek
+kopyaya veya worktree'ye de kendiliğinden taşınmaz. Gerçek
 değerler, sen `FARZET_EXAMPLES=1` ile açmadıkça kaydedilmez.
 
 Ayarlar ve ayrıntılar [İngilizce README](README.md)'de. Lisans: MIT.

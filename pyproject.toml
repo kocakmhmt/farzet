@@ -33,4 +33,4 @@ version = { attr = "farzet.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-farzet = ["py.typed"]
+farzet = ["py.typed", "guide.md"]

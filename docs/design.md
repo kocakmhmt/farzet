@@ -12,8 +12,8 @@ tells the next agent session which guesses were wrong.
 - Work across threads, processes and restarts, with no server and no dependencies.
 - Keep production data out of the record, and out of the agent's context, by default.
 
-## Non-goals (v0.1)
-Hosted dashboard, alerting, languages other than Python, finding assumptions automatically.
+## Non-goals
+Hosted dashboard, alerting, finding assumptions automatically.
 
 ## Approaches considered
 1. **Log lines, parsed later.** Simple, but needs log access and loses the total
@@ -35,3 +35,22 @@ Hosted dashboard, alerting, languages other than Python, finding assumptions aut
   automatically would open a prompt-injection path.
 - `farzet init` writes the Claude Code hook to `settings.local.json`, because the
   command contains this machine's Python path.
+
+## Added in 0.2
+
+- **Export and import instead of a service.** A summary is one JSON file, so it travels
+  by ssh, CI artifact or volume, and needs no account. Each copy of a project has a
+  random id; importing replaces what came from that id, since counts are cumulative.
+- **An import is untrusted input.** Types are checked, text is reduced to one bounded
+  line, and the id must be plain hex because it becomes a file name.
+- **JavaScript writes the same JSON format**, to `.farzet/js.json` under a lock.
+  Node's built-in SQLite is still missing or experimental in some supported versions,
+  and a native dependency would cost more than it gives.
+- **The JavaScript command cannot read the SQLite file**, so in mixed projects the
+  Python command is the one that shows everything.
+- **Only inline functions are called in JavaScript** (those without a name), for the
+  same reason only lambdas are called in Python.
+- **A promise counts as a failed check.** It is always truthy, so accepting it would
+  report every async check as holding.
+- **The project root is the git repository**, then the nearest package. A monorepo has
+  one record that way, and an agent started at the top sees all of it.

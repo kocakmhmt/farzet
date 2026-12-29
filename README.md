@@ -2,7 +2,7 @@
 
 **Your coding agent guesses. farzet checks the guesses while your code runs, and tells the agent which ones were wrong.**
 
-[![tests](https://github.com/kocakmhmt/farzet/actions/workflows/test.yml/badge.svg)](https://github.com/kocakmhmt/farzet/actions/workflows/test.yml) · Python 3.9+ · no dependencies · [Türkçe](README.tr.md)
+[![tests](https://github.com/kocakmhmt/farzet/actions/workflows/test.yml/badge.svg)](https://github.com/kocakmhmt/farzet/actions/workflows/test.yml) · Python 3.9+ · Node.js 22+ · no dependencies · [Türkçe](README.tr.md)
 
 ![farzet demo](docs/demo.svg)
 
@@ -19,6 +19,14 @@ farzet("every user has an email", user.email is not None,
        because="the signup form requires it")
 ```
 
+```js
+import { farzet } from "farzet";
+
+farzet("every user has an email", user.email != null, {
+  because: "the signup form requires it",
+});
+```
+
 It never raises. It counts. The next time an agent opens the project, it is told:
 
 ```
@@ -26,62 +34,10 @@ farzet: 1 assumption in this code turned out to be wrong:
 - "every user has an email" broken 9 of 412 checks, at app.py:48 in sign_up (id 4e9e207d)
 ```
 
+This is not another logger. A log line tells you what happened; farzet tells the next
+agent which of its beliefs about your data are false.
+
 *Farzet* is Turkish for "assume".
-
-## Try it
-
-```bash
-pip install git+https://github.com/kocakmhmt/farzet
-farzet demo
-```
-
-## Set up a project
-
-```bash
-farzet init
-```
-
-This teaches your coding agent when and how to record an assumption. It writes:
-
-| File | For |
-|---|---|
-| `.claude/skills/farzet/SKILL.md` | Claude Code |
-| `.claude/settings.local.json` | a Claude Code hook that reports broken assumptions when a session starts |
-| `AGENTS.md` | agents that read this file |
-
-Existing content is kept, and running it again is safe. Agents without a hook can
-run `farzet context` themselves.
-
-## Using it
-
-`farzet()` returns whether the assumption held, so you can act on it:
-
-```python
-if not farzet("every order has a customer", order.customer is not None):
-    return
-```
-
-If the check itself could raise, pass a lambda. An exception counts as broken:
-
-```python
-farzet("totals are never negative", lambda: order["total"] >= 0)
-```
-
-`assume` is the same function under an English name.
-
-| Command | |
-|---|---|
-| `farzet report` | every assumption, broken ones first (`--broken`, `--json`) |
-| `farzet report --fail` | exit with 1 if any is broken, for CI |
-| `farzet context` | the short summary for agents, silent when all is well |
-| `farzet clear ID` | forget one after fixing it (`--gone`, `--all`) |
-
-| Setting | |
-|---|---|
-| `FARZET_STRICT=1` | raise `AssumptionBroken`; useful in tests |
-| `FARZET_EXAMPLES=1` | keep the last 3 `example=` values of broken assumptions |
-| `FARZET_DIR=path` | store data here instead of `.farzet/` in the project |
-| `FARZET_OFF=1` | record nothing; checks still return their answer |
 
 ## Does it work?
 
@@ -100,12 +56,106 @@ the result before they started:
 It is a small test with real limits, and it did not catch a bug: every program gave the
 right output either way. [Method, results and caveats](docs/experiment/README.md).
 
+## Try it
+
+Python:
+
+```bash
+pip install git+https://github.com/kocakmhmt/farzet
+farzet demo
+```
+
+JavaScript and TypeScript:
+
+```bash
+npm install github:kocakmhmt/farzet
+npx farzet demo
+```
+
+## Set up a project
+
+```bash
+farzet init        # or: npx farzet init
+```
+
+This teaches your coding agent when and how to record an assumption. It writes:
+
+| File | For |
+|---|---|
+| `.claude/skills/farzet/SKILL.md` | Claude Code |
+| `.claude/settings.local.json` | a Claude Code hook that reports broken assumptions when a session starts |
+| `AGENTS.md` | Codex, Cursor and other agents that read this file |
+
+Existing content is kept, and running it again is safe. Agents without a hook are told
+in `AGENTS.md` to run `farzet context` when they start.
+
+## Using it
+
+`farzet()` returns whether the assumption held, so you can act on it:
+
+```python
+if not farzet("every order has a customer", order.customer is not None):
+    return
+```
+
+If the check itself could raise, pass a lambda. An exception counts as broken:
+
+```python
+farzet("totals are never negative", lambda: order["total"] >= 0)
+```
+
+In JavaScript, pass an inline arrow function instead: `() => order.total >= 0`. The
+check must not be a promise, so await first.
+
+`assume` is the same function under an English name.
+
+| Command | |
+|---|---|
+| `farzet report` | every assumption, broken ones first (`--broken`, `--json`) |
+| `farzet report --fail` | exit with 1 if any is broken, for CI |
+| `farzet context` | the short summary for agents, silent when all is well |
+| `farzet export`, `farzet import` | carry a summary between machines, see below |
+| `farzet clear ID` | forget one after fixing it (`--gone`, `--all`) |
+
+| Setting | |
+|---|---|
+| `FARZET_STRICT=1` | raise `AssumptionBroken`; useful in tests |
+| `FARZET_EXAMPLES=1` | keep the last 3 `example=` values of broken assumptions |
+| `FARZET_DIR=path` | store data here instead of `.farzet/` in the project |
+| `FARZET_OFF=1` | record nothing; checks still return their answer |
+
+## From production to your agent
+
+Guesses usually break on a server, while the agent works on your machine. Write a
+summary there, and take it in here:
+
+```bash
+farzet export production.json --name production     # on the server
+farzet import production.json                       # in your project
+```
+
+Or in one step:
+
+```bash
+ssh server 'cd /app && farzet export --name production' | farzet import -
+```
+
+- Importing again replaces the earlier summary from that machine, so nothing is
+  counted twice.
+- Example values stay on the server unless you pass `--examples`.
+- If the program lives in a subfolder of your project, add `--under backend`.
+- Files are matched by their path in the project. Keep `.farzet/` on a volume if your
+  containers are replaced often, otherwise the counts go with them.
+- After you deploy a fix, run `farzet clear` on the server too. Otherwise the next
+  import brings the old break back.
+- Import only files you trust: the claims in them are shown to your agent.
+
 ## Good to know
 
-- **Where data goes.** Into a SQLite file in `.farzet/`, which ignores itself in
-  git. Nothing is sent anywhere. It also does not travel: another clone,
-  git worktree, container or server has its own record. Run `farzet report` there, copy
-  the folder over, or point `FARZET_DIR` of several worktrees at one folder.
+- **Where data goes.** Into `.farzet/`, which ignores itself in git. Nothing is sent
+  anywhere. It also does not travel on its own: another clone,
+  git worktree, container or server has its own record. Use `farzet export` and
+  `farzet import`, or point `FARZET_DIR` of several worktrees at one folder.
 - **What is stored.** Claims, reasons, code locations, counts and times. Values are
   stored only if you turn on examples, and `farzet context` never shows them to an
   agent: text typed by a stranger should not become an instruction.
@@ -113,6 +163,13 @@ right output either way. [Method, results and caveats](docs/experiment/README.md
   while calls keep coming, and at exit. A hard kill can lose the last few seconds.
 - **Cost.** About 1 µs per call on an Apple laptop. Fine almost everywhere, but
   keep it out of tight numeric loops.
+- **Projects with both languages** share one `.farzet/`. The Python command covers both;
+  the JavaScript one covers JavaScript.
+- **Compiled TypeScript** is reported at its compiled location, unless you run Node with
+  `--enable-source-maps` or let Node run the `.ts` files itself.
+- **In browsers and edge runtimes** `farzet()` returns its answer but records nothing,
+  because there is no disk. Next.js server code and other bundled servers should keep
+  farzet external.
 - **What it is not.** Not input validation and not a security check. And it only
   knows about guesses that someone wrote down.
 
@@ -127,6 +184,7 @@ the running program tests it, and the agent hears back.
 
 ```bash
 PYTHONPATH=src python -m unittest discover -s tests
+npm test
 ```
 
 The reasoning behind the design is in [docs/design.md](docs/design.md). MIT licensed.

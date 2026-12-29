@@ -13,11 +13,10 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Set, Tuple
 
 from . import _store
-from ._store import Assumption
+from ._store import Assumption, clean, merge
 
 FLUSH_SECONDS = 5.0
 MAX_CLAIMS = 2000
-MAX_TEXT = 200
 
 _Key = Tuple[str, str]
 
@@ -28,13 +27,6 @@ class AssumptionBroken(AssertionError):
 
 def _env_flag(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
-
-
-def clean(text: object) -> str:
-    """One line, bounded length: safe to print in a report."""
-    line = "".join(c if c.isprintable() else " " for c in str(text))
-    line = " ".join(line.split())
-    return line if len(line) <= MAX_TEXT else line[: MAX_TEXT - 1] + "…"
 
 
 class _Recorder:
@@ -146,25 +138,8 @@ class _Recorder:
                 with self.lock:
                     for key, old in batch.items():
                         new = self.pending.get(key)
-                        self.pending[key] = _merge(old, new) if new else old
+                        self.pending[key] = merge(old, new) if new else old
                 return False
-
-
-def _merge(old: Assumption, new: Assumption) -> Assumption:
-    latest = new if new.broken or not old.broken else old
-    return Assumption(
-        old.file, old.claim, latest.line, latest.function,
-        because=new.because or old.because,
-        checks=old.checks + new.checks,
-        broken=old.broken + new.broken,
-        errors=old.errors + new.errors,
-        last_error=new.last_error or old.last_error,
-        first_checked=old.first_checked,
-        last_checked=new.last_checked,
-        first_broken=old.first_broken or new.first_broken,
-        last_broken=new.last_broken or old.last_broken,
-        examples=(old.examples + new.examples)[-_store.MAX_EXAMPLES:],
-    )
 
 
 _recorder = _Recorder()

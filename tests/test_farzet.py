@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -232,6 +233,92 @@ class CommandLine(ProjectCase):
         self.assertIn("broken 9 of 412 checks", out)
         self.assertIn("'phone'", out)
         self.assertFalse((self.root / ".farzet").exists())
+
+
+class Bridge(ProjectCase):
+    CODE = "from farzet import farzet\nfor n in range(4): farzet('a', n, example='secret')\n"
+
+    def server(self):
+        """A second copy of the project that saw the claim break."""
+        other = self.root / "server"
+        other.mkdir()
+        (other / "pyproject.toml").write_text("")
+        (other / "app.py").write_text(self.CODE)
+        return other
+
+    def on(self, folder, *args, **env):
+        base = {k: v for k, v in os.environ.items() if not k.startswith("FARZET_")}
+        out = subprocess.run([sys.executable, *args], cwd=folder, check=True, timeout=60,
+                             capture_output=True, encoding="utf-8",
+                             env={**base, "PYTHONPATH": SRC, "PYTHONIOENCODING": "utf-8", **env})
+        return out.stdout
+
+    def test_break_on_a_server_reaches_the_agent_here(self):
+        server = self.server()
+        self.script("from farzet import farzet\nfarzet('a', True)\n")
+        self.assertEqual(self.cli("context").stdout, "")
+        self.on(server, "app.py")
+        summary = str(self.root / "summary.json")
+        self.on(server, "-m", "farzet", "export", summary, "--name", "production")
+        self.assertIn("1 assumption from production", self.cli("import", summary).stdout)
+        self.assertIn("broken 1 of 5 checks", self.cli("context").stdout)
+        self.assertIn("includes counts from: production", self.cli("report").stdout)
+        # The same or a newer summary replaces the old one, it is not added to it.
+        self.on(server, "app.py")
+        self.on(server, "-m", "farzet", "export", summary, "--name", "production")
+        self.cli("import", summary)
+        self.cli("import", summary)
+        self.assertIn("broken 2 of 9 checks", self.cli("context").stdout)
+        # Only this copy's own counts are passed on.
+        own = json.loads(self.cli("export").stdout)
+        self.assertEqual(own["assumptions"][0]["checks"], 1)
+        self.cli("clear", self.items()["a"]["id"])
+        self.assertEqual(self.items(), {})
+
+    def test_examples_stay_behind_unless_asked(self):
+        server = self.server()
+        self.on(server, "app.py", FARZET_EXAMPLES="1")
+        self.assertNotIn("secret", self.on(server, "-m", "farzet", "export"))
+        self.assertIn("secret", self.on(server, "-m", "farzet", "export", "--examples"))
+
+    def test_under(self):
+        server = self.server()
+        self.on(server, "app.py")
+        self.on(server, "-m", "farzet", "export", "s.json")
+        self.cli("import", "server/s.json", "--under", "server/")
+        self.assertEqual(self.items()["a"]["file"], "server/app.py")
+        self.assertFalse(self.items()["a"]["gone"])
+
+    def test_bad_files_are_refused(self):
+        good = json.loads(self.cli("export").stdout)
+        row = {"file": "x"}
+        for bad in ("", "{}", "[1]", '{"farzet": 99}', json.dumps({**good, "id": "../../x"}),
+                    json.dumps({**good, "assumptions": [row]}),
+                    json.dumps({**good, "assumptions": [1]})):
+            with self.subTest(bad):
+                (self.root / "bad.json").write_text(bad)
+                result = self.cli("import", "bad.json", ok=False)
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse((self.root / ".farzet" / "imported").exists())
+
+
+@unittest.skipUnless(shutil.which("node"), "needs Node.js")
+class WithJavaScript(ProjectCase):
+    def test_both_languages_share_one_report(self):
+        library = (Path(SRC).parent / "js" / "index.js").as_uri()
+        (self.root / "web.mjs").write_text(
+            f'import {{ farzet }} from "{library}";\n'
+            'for (const n of [0, 1, 2]) farzet("js claim", n > 0);\n')
+        subprocess.run(["node", "web.mjs"], cwd=self.root, check=True, timeout=60)
+        self.script("from farzet import farzet\nfarzet('py claim', False)\n")
+        items = self.items()
+        self.assertEqual((items["js claim"]["broken"], items["js claim"]["checks"]), (1, 3))
+        self.assertEqual((items["js claim"]["file"], items["js claim"]["line"]), ("web.mjs", 2))
+        self.assertFalse(items["js claim"]["gone"])
+        self.assertIn("2 assumptions in this code", self.cli("context").stdout)
+        self.cli("clear", items["js claim"]["id"])
+        self.assertEqual(list(self.items()), ["py claim"])
 
 
 class Init(ProjectCase):

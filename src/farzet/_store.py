@@ -1,18 +1,29 @@
-"""Where assumptions live on disk: one small SQLite file per project."""
+"""Where assumptions live on disk.
+
+.farzet/farzet.db      counts from Python programs in this copy of the project
+.farzet/js.json        counts from JavaScript programs in this copy
+.farzet/imported/      one summary per other machine, see `farzet import`
+"""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
+import secrets
 import sqlite3
-from contextlib import closing
-from dataclasses import dataclass, field
+import time
+from contextlib import closing, contextmanager
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Iterable, List, Optional
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 DB_NAME = "farzet.db"
+JS_NAME = "js.json"
 MAX_EXAMPLES = 3
+MAX_TEXT = 200
+FORMAT = 1
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS assumptions (
@@ -71,6 +82,7 @@ class Assumption:
     first_broken: Optional[float] = None
     last_broken: Optional[float] = None
     examples: List[str] = field(default_factory=list)
+    seen_in: List[str] = field(default_factory=list)  # names of imported summaries
 
     @property
     def id(self) -> str:
@@ -79,12 +91,40 @@ class Assumption:
 
 
 def find_root(start: Optional[Path] = None) -> Path:
-    """The nearest parent that looks like a project, or the start directory itself."""
+    """The git repository, else the nearest package, else the start directory itself."""
     start = Path(os.path.realpath(start or os.getcwd()))
-    for folder in (start, *start.parents):
-        if (folder / ".git").exists() or (folder / "pyproject.toml").exists():
-            return folder
+    folders = (start, *start.parents)
+    for markers in ((".git",), ("pyproject.toml", "package.json")):
+        for folder in folders:
+            if any((folder / marker).exists() for marker in markers):
+                return folder
     return start
+
+
+def clean(text: object) -> str:
+    """One line, bounded length: safe to print in a report."""
+    line = "".join(c if c.isprintable() else " " for c in str(text))
+    line = " ".join(line.split())
+    return line if len(line) <= MAX_TEXT else line[: MAX_TEXT - 1] + "…"
+
+
+def merge(old: Assumption, new: Assumption) -> Assumption:
+    """Add up two records of the same claim."""
+    latest = new if (new.last_broken or 0) >= (old.last_broken or 0) else old
+    return replace(
+        latest,
+        because=new.because or old.because,
+        checks=old.checks + new.checks,
+        broken=old.broken + new.broken,
+        errors=old.errors + new.errors,
+        last_error=new.last_error or old.last_error,
+        first_checked=min(old.first_checked, new.first_checked),
+        last_checked=max(old.last_checked, new.last_checked),
+        first_broken=min(filter(None, (old.first_broken, new.first_broken)), default=None),
+        last_broken=latest.last_broken,
+        examples=(old.examples + new.examples)[-MAX_EXAMPLES:],
+        seen_in=old.seen_in + [name for name in new.seen_in if name not in old.seen_in],
+    )
 
 
 def data_dir(root: Path) -> Path:
@@ -92,11 +132,15 @@ def data_dir(root: Path) -> Path:
     return Path(os.path.abspath(override)) if override else root / ".farzet"
 
 
-def write(folder: Path, batch: Iterable[Assumption], timeout: float) -> None:
-    """Add a batch of counts. Raises sqlite3.Error or OSError if it cannot."""
+def prepare(folder: Path) -> None:
     if not folder.is_dir():
         folder.mkdir(parents=True, exist_ok=True)
         (folder / ".gitignore").write_text("*\n", encoding="utf-8")
+
+
+def write(folder: Path, batch: Iterable[Assumption], timeout: float) -> None:
+    """Add a batch of counts. Raises sqlite3.Error or OSError if it cannot."""
+    prepare(folder)
     with closing(
         sqlite3.connect(str(folder / DB_NAME), timeout=timeout, isolation_level=None)
     ) as db:
@@ -125,8 +169,7 @@ def write(folder: Path, batch: Iterable[Assumption], timeout: float) -> None:
             raise
 
 
-def read(folder: Path) -> List[Assumption]:
-    """Everything recorded so far, most often broken first."""
+def _read_db(folder: Path) -> List[Assumption]:
     path = folder / DB_NAME
     if not path.is_file():
         return []
@@ -135,15 +178,151 @@ def read(folder: Path) -> List[Assumption]:
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'assumptions'"
         ).fetchone():
             return []
-        rows = db.execute(
-            "SELECT * FROM assumptions ORDER BY broken DESC, file, line"
-        ).fetchall()
+        rows = db.execute("SELECT * FROM assumptions").fetchall()
     return [Assumption(*(row[:-1] + (json.loads(row[-1]),))) for row in rows]
 
 
+def read_local(folder: Path) -> List[Assumption]:
+    """What was recorded in this copy of the project."""
+    js = folder / JS_NAME
+    return _combine([_read_db(folder), _load(js)[1] if js.is_file() else []])
+
+
+def read(folder: Path) -> List[Assumption]:
+    """Everything known, imported summaries included, most often broken first."""
+    lists = [read_local(folder)]
+    for path in sorted((folder / "imported").glob("*.json")):
+        head, items = _load(path)
+        lists.append([replace(item, seen_in=[clean(head.get("name"))]) for item in items])
+    return sorted(_combine(lists), key=lambda a: (-a.broken, a.file, a.line))
+
+
+def _combine(lists: Iterable[List[Assumption]]) -> List[Assumption]:
+    found: Dict[Tuple[str, str], Assumption] = {}
+    for items in lists:
+        for item in items:
+            key = (item.file, item.claim)
+            found[key] = merge(found[key], item) if key in found else item
+    return list(found.values())
+
+
+def dump(items: Iterable[Assumption], **head: object) -> str:
+    rows = []
+    for item in items:
+        row = asdict(item)
+        del row["seen_in"]
+        rows.append(row)
+    return json.dumps(
+        {"farzet": FORMAT, **head, "assumptions": rows}, indent=1, ensure_ascii=False
+    ) + "\n"
+
+
+def _load(path: Path) -> Tuple[Dict[str, Any], List[Assumption]]:
+    try:
+        return parse(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise OSError(f"{path.name} is damaged: {exc}") from exc
+
+
+def parse(text: str) -> Tuple[Dict[str, Any], List[Assumption]]:
+    """Read a summary, trusting nothing in it. Raises ValueError."""
+    data = json.loads(text)
+    if not isinstance(data, dict) or data.get("farzet") != FORMAT:
+        raise ValueError("not a farzet summary, or made by a newer version")
+    try:
+        return data, [_parse_item(row) for row in data["assumptions"]]
+    except (AttributeError, KeyError, OverflowError, TypeError) as exc:
+        raise ValueError("not a complete farzet summary") from exc
+
+
+def _parse_item(row: Dict[str, Any]) -> Assumption:
+    def text(name: str) -> Optional[str]:
+        return None if row.get(name) is None else clean(row[name])
+
+    def when(name: str) -> Optional[float]:
+        return None if row.get(name) is None else float(row[name])
+
+    return Assumption(
+        clean(row["file"]), clean(row["claim"]), int(row["line"]), clean(row["function"]),
+        because=text("because"),
+        checks=int(row["checks"]), broken=int(row["broken"]), errors=int(row["errors"]),
+        last_error=text("last_error"),
+        first_checked=float(row["first_checked"]), last_checked=float(row["last_checked"]),
+        first_broken=when("first_broken"), last_broken=when("last_broken"),
+        examples=[clean(e) for e in row.get("examples") or []][-MAX_EXAMPLES:],
+    )
+
+
+def export(folder: Path, name: Optional[str], examples: bool) -> str:
+    """This copy's counts as text for `farzet import` elsewhere."""
+    prepare(folder)
+    id_file = folder / "id"
+    if not id_file.is_file():
+        id_file.write_text(secrets.token_hex(8), encoding="ascii")
+    own_id = id_file.read_text(encoding="ascii").strip()
+    items = read_local(folder)
+    if not examples:
+        items = [replace(item, examples=[]) for item in items]
+    return dump(items, id=own_id, name=clean(name or f"copy {own_id[:6]}"))
+
+
+def import_(folder: Path, text: str, under: str = "") -> Tuple[str, int]:
+    """Store a summary, replacing an earlier one from the same copy."""
+    head, items = parse(text)
+    source = str(head.get("id", ""))
+    if not re.fullmatch(r"[0-9a-f]{16}", source):
+        raise ValueError("not made by `farzet export`")
+    prefix = under.replace("\\", "/").strip("/")
+    if prefix:
+        items = [replace(item, file=f"{prefix}/{item.file}") for item in items]
+    name = clean(head.get("name") or source)
+    prepare(folder)
+    (folder / "imported").mkdir(exist_ok=True)
+    _replace(folder / "imported" / f"{source}.json", dump(items, id=source, name=name))
+    return name, len(items)
+
+
+def _replace(path: Path, text: str) -> None:
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, path)
+
+
+@contextmanager
+def _js_lock(folder: Path) -> Iterator[None]:
+    """The same lock js/store.js takes, so no counts are lost."""
+    lock = folder / "js.lock"
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            lock.mkdir()
+            break
+        except FileExistsError:
+            if time.monotonic() > deadline:
+                raise OSError(f"{lock} is taken; delete it if no program is running") from None
+            time.sleep(0.01)
+    try:
+        yield
+    finally:
+        lock.rmdir()
+
+
 def delete(folder: Path, items: Iterable[Assumption]) -> None:
-    with closing(sqlite3.connect(str(folder / DB_NAME), timeout=5)) as db, db:
-        db.executemany(
-            "DELETE FROM assumptions WHERE file = ? AND claim = ?",
-            [(a.file, a.claim) for a in items],
-        )
+    keys = {(a.file, a.claim) for a in items}
+    if (folder / DB_NAME).is_file():
+        with closing(sqlite3.connect(str(folder / DB_NAME), timeout=5)) as db, db:
+            db.execute(_SCHEMA)
+            db.executemany("DELETE FROM assumptions WHERE file = ? AND claim = ?", list(keys))
+    if (folder / JS_NAME).is_file():
+        with _js_lock(folder):
+            _delete_from(folder / JS_NAME, keys)
+    for path in (folder / "imported").glob("*.json"):
+        _delete_from(path, keys)
+
+
+def _delete_from(path: Path, keys: Iterable[Tuple[str, str]]) -> None:
+    head, items = _load(path)
+    kept = [a for a in items if (a.file, a.claim) not in keys]
+    if len(kept) < len(items):
+        extra = {k: v for k, v in head.items() if k in ("id", "name")}
+        _replace(path, dump(kept, **extra))

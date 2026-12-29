@@ -26,6 +26,10 @@ def _count(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+def _where(a: Assumption) -> str:
+    return f"{a.file}:{a.line}" + (f" in {a.function}" if a.function else "")
+
+
 def render_report(folder: Path, root: Path, broken_only: bool = False) -> str:
     items = _store.read(folder)
     if not items:
@@ -40,7 +44,9 @@ def render_report(folder: Path, root: Path, broken_only: bool = False) -> str:
         out.append(f"✗ {a.claim}")
         out.append(f"    broken {a.broken} of {_count(a.checks, 'check')}, "
                    f"first {_day(a.first_broken)}, last {_day(a.last_broken)}")
-        out.append(f"    {a.file}:{a.line} in {a.function}   id {a.id}")
+        out.append(f"    {_where(a)}   id {a.id}")
+        if a.seen_in:
+            out.append(f"    includes counts from: {', '.join(a.seen_in)}")
         if a.because:
             out.append(f"    believed because: {a.because}")
         if a.errors:
@@ -71,7 +77,7 @@ def render_context(folder: Path, root: Path) -> str:
     out = [f"farzet: {_count(len(broken), 'assumption')} in this code turned out to be wrong:"]
     for a in broken[:CONTEXT_LIMIT]:
         out.append(f'- "{a.claim}" broken {a.broken} of {_count(a.checks, "check")}, '
-                   f"at {a.file}:{a.line} in {a.function} (id {a.id})")
+                   f"at {_where(a)} (id {a.id})")
     if len(broken) > CONTEXT_LIMIT:
         out.append(f"- and {len(broken) - CONTEXT_LIMIT} more")
     out.append("Keep this in mind when working on that code, and mention it to the user. "
@@ -112,6 +118,14 @@ def _parser() -> argparse.ArgumentParser:
     report.add_argument("--json", action="store_true", help="machine-readable output")
     report.add_argument("--fail", action="store_true", help="exit with 1 if any is broken")
     commands.add_parser("context", help="short summary for an agent; silent when all is well")
+    export = commands.add_parser("export", help="write a summary to carry to another machine")
+    export.add_argument("file", nargs="?", default="-", help="where to write (default: stdout)")
+    export.add_argument("--name", help="what to call this copy, e.g. production")
+    export.add_argument("--examples", action="store_true", help="include example values")
+    load = commands.add_parser("import", help="take in a summary from another machine")
+    load.add_argument("file", help="the exported file, or - for stdin")
+    load.add_argument("--under", default="", metavar="FOLDER",
+                      help="where that program lives in this project, if not at the top")
     clear = commands.add_parser("clear", help="forget recorded assumptions")
     clear.add_argument("ids", nargs="*", metavar="ID")
     clear.add_argument("--gone", action="store_true", help="those no longer in the code")
@@ -151,6 +165,21 @@ def _run(args: argparse.Namespace, folder: Path, root: Path) -> int:
         text = render_context(folder, root)
         if text:
             print(text)
+    elif args.command == "export":
+        text = _store.export(folder, args.name, args.examples)
+        if args.file == "-":
+            print(text, end="")
+        else:
+            Path(args.file).write_text(text, encoding="utf-8")
+    elif args.command == "import":
+        try:
+            text = (sys.stdin.buffer.read().decode("utf-8") if args.file == "-"
+                    else Path(args.file).read_text(encoding="utf-8"))
+            name, count = _store.import_(folder, text, args.under)
+        except ValueError as exc:
+            print(f"farzet: cannot import {args.file}: {exc}", file=sys.stderr)
+            return 2
+        print(f"Imported {_count(count, 'assumption')} from {name}")
     elif args.command == "clear":
         return _clear(args, folder, root)
     else:
