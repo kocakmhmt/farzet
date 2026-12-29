@@ -27,7 +27,7 @@ Hata fırlatmaz, sayar. Ajan projeyi bir daha açtığında tahminin 412 kontrol
 Python:
 
 ```bash
-pip install git+https://github.com/kocakmhmt/farzet
+pip install farzet
 farzet demo
 ```
 

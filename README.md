@@ -65,7 +65,7 @@ These are small tests with real limits. [Method, results and caveats](https://gi
 Python:
 
 ```bash
-pip install git+https://github.com/kocakmhmt/farzet
+pip install farzet
 farzet demo
 ```
 
