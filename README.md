@@ -53,8 +53,12 @@ the result before they started:
 | With farzet's record | **0 of 3** |
 | Without it | **3 of 3** |
 
-It is a small test with real limits, and it did not catch a bug: every program gave the
-right output either way. [Method, results and caveats](docs/experiment/README.md).
+**It has not caught a real bug yet.** In that test every program gave the right output
+either way. In a later one, a smaller model wrote six programs that all counted quarry
+blasts as earthquakes, and farzet stayed silent about it, because none of the agents had
+written that guess down. farzet can only check guesses that are recorded.
+
+These are small tests with real limits. [Method, results and caveats](docs/experiment/README.md).
 
 ## Try it
 

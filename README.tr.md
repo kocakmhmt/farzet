@@ -48,8 +48,10 @@ Sonra altı ajan aynı veri için ikinci bir program yazdı. Ölçütü onlar ba
 belirledik. Yanlış çıkmış bir tahmini farzet kaydını gören **3 ajanın hiçbiri**
 tekrarlamadı, görmeyen **3 ajanın üçü de** tekrarladı.
 
-Küçük bir deneme ve bir hatayı önlemedi, programların hepsi iki durumda da doğru sonuç
-verdi: [yöntem ve sınırları](docs/experiment/README.md) (İngilizce).
+**Henüz gerçek bir hata yakalamadı.** Bu denemede programların hepsi iki durumda da doğru
+sonuç verdi. Sonraki denemede daha küçük bir modelin yazdığı altı program taş ocağı
+patlamalarını da deprem saydı ve farzet sessiz kaldı, çünkü hiçbir ajan bu tahmini
+yazmamıştı. farzet yalnızca yazılan tahminleri sınar. [Yöntem ve sınırları](docs/experiment/README.md) (İngilizce).
 
 ## Projene ekle
 
