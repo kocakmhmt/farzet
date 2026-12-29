@@ -29,6 +29,16 @@ pip install git+https://github.com/kocakmhmt/farzet
 farzet demo
 ```
 
+## İşe yarıyor mu?
+
+Üç Claude ajanına gerçek deprem verisinin ilk 5 satırını verip farzet ile bir özet
+programı yazdırdık. 10.393 satırlık tam dosyada üç programda da aynı iki tahmin
+bozuldu. Biri "her satır bir depremdir" idi, 143 satır değildi.
+
+Sonra altı yeni ajana veri hakkında ne bilindiğini sorduk. farzet kaydını gören üçü iki
+gerçeği de söyledi, yalnızca kodu gören üçü bunları ancak tahmin olarak sunabildi.
+Küçük bir deneme ve bir hatayı önlemedi: [yöntem ve sınırları](docs/experiment/README.md) (İngilizce).
+
 ## Projene ekle
 
 ```bash

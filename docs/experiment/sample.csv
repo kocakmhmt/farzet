@@ -1,0 +1,6 @@
+time,latitude,longitude,depth,mag,magType,nst,gap,dmin,rms,net,id,updated,place,type,horizontalError,depthError,magError,magNst,status,locationSource,magSource
+2026-12-29T12:47:15.140Z,37.792499542236,-121.95333099365,6.1500000953674,1.73,md,11,56,0.0188,0.09,nc,nc75485426,2026-12-29T12:48:51.161Z,"3 km ENE of San Ramon, CA",earthquake,0.36,0.680000007,0.26,11,automatic,nc,nc
+2026-12-29T12:46:09.410Z,38.81816482544,-122.76466369629,1.9099999666214,1.27,md,17,111,0.01295,0.03,nc,nc75485421,2026-12-29T12:47:46.503Z,"4 km W of Cobb, CA",earthquake,0.28,0.430000007,0.16,16,automatic,nc,nc
+2026-12-29T12:45:04.150Z,36.582000732422,-121.18766784668,7.8299999237061,1.66,md,15,136,0.01044,0.05,nc,nc75485416,2026-12-29T12:46:41.408Z,"7 km NW of Pinnacles, CA",earthquake,0.3,0.600000024,0.29,15,automatic,nc,nc
+2026-12-29T12:38:54.180Z,35.08317,-119.08567,7.11,2.15,ml,57,33,0.2007,0.3,ci,ci41381895,2026-12-29T12:50:08.030Z,"21 km NW of Grapevine, CA",earthquake,0.27,1.74,0.27,26,automatic,ci,ci
+2026-12-29T12:38:43.000Z,34.06317,-117.255,13.2,1,ml,43,44,0.06522,0.16,ci,ci41381887,2026-12-29T12:42:24.406Z,"2 km NNE of Loma Linda, CA",earthquake,0.2,0.55,0.17,30,automatic,ci,ci

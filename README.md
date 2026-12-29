@@ -83,6 +83,17 @@ farzet("totals are never negative", lambda: order["total"] >= 0)
 | `FARZET_DIR=path` | store data here instead of `.farzet/` in the project |
 | `FARZET_OFF=1` | record nothing; checks still return their answer |
 
+## Does it work?
+
+We gave three Claude agents five rows of real earthquake data and had them write a
+summary program with farzet. On the full file of 10,393 rows, the same two guesses
+broke in all three programs, among them "every row is an earthquake" (143 are not).
+
+Then six fresh agents were asked what is known about the data. The three that saw
+farzet's record all stated both facts. The three that had only the code could offer
+them only as guesses. It is a small test with real limits, and it did not catch a bug:
+[method, results and caveats](docs/experiment/README.md).
+
 ## Good to know
 
 - **Where data goes.** Into a SQLite file in `.farzet/`, which ignores itself in

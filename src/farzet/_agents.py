@@ -20,6 +20,8 @@ farzet("every user has an email", user.email is not None,
 ```
 
 - The claim is a fixed, plain sentence. Never put values in it, and no f-strings.
+- Check each item where it is handled, not once after a loop: "broken 9 of 412
+  checks" tells more than "1 of 1".
 - It returns True or False and never raises. Still handle the False case when
   carrying on would do harm: `if not farzet(...): return`.
 - If evaluating the check could raise, pass a lambda: `lambda: order["total"] >= 0`.
