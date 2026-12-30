@@ -20,7 +20,7 @@ farzet("every user has an email", user.email is not None,
 ```
 
 ```js
-import { farzet } from "farzet";
+import { farzet } from "@kocakmhmt/farzet";
 
 farzet("every user has an email", user.email != null, {
   because: "the signup form requires it",
@@ -92,7 +92,7 @@ farzet demo
 JavaScript and TypeScript:
 
 ```bash
-npm install github:kocakmhmt/farzet
+npm install @kocakmhmt/farzet
 npx farzet demo
 ```
 

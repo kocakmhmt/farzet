@@ -1,5 +1,5 @@
 // Checked with `tsc --noEmit`, never run.
-import { assume, AssumptionBroken, configure, farzet, flush, watch } from "farzet";
+import { assume, AssumptionBroken, configure, farzet, flush, watch } from "@kocakmhmt/farzet";
 
 const user: { email: string | null } = { email: null };
 const ok: boolean = farzet("a", user.email != null, { because: "b", example: 1 });

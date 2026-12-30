@@ -22,7 +22,7 @@ const END = "<!-- farzet:end -->";
 export function init(root) {
   const cli = fileURLToPath(new URL("./cli.js", import.meta.url));
   if (/[\\/]_npx[\\/]/.test(cli)) {
-    throw new Error("install farzet in this project first, then run `npx farzet init`");
+    throw new Error("install @kocakmhmt/farzet in this project first, then run `npx farzet init`");
   }
   // Prepare everything first, so a problem leaves the project untouched.
   const files = {

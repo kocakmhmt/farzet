@@ -1,5 +1,5 @@
 {
-  "name": "farzet",
+  "name": "@kocakmhmt/farzet",
   "version": "0.3.0",
   "description": "Coding agents guess. farzet checks the guesses while your code runs and tells the agent which ones were wrong.",
   "keywords": ["ai-agents", "coding-agents", "assumptions", "assertions", "claude-code", "observability"],
@@ -7,6 +7,7 @@
   "author": "Mehmet KOÇAK",
   "homepage": "https://github.com/kocakmhmt/farzet",
   "repository": { "type": "git", "url": "git+https://github.com/kocakmhmt/farzet.git" },
+  "publishConfig": { "access": "public" },
   "type": "module",
   "engines": { "node": ">=22.12" },
   "bin": { "farzet": "js/cli.js" },

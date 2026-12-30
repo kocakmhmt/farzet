@@ -15,7 +15,7 @@ for row in watch("signups", csv.DictReader(file)):
 ```
 
 ```js
-import { farzet, watch } from "farzet";
+import { farzet, watch } from "@kocakmhmt/farzet";
 
 for (const row of watch("signups", rows)) {
 ```

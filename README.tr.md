@@ -43,7 +43,7 @@ farzet demo
 JavaScript ve TypeScript:
 
 ```bash
-npm install github:kocakmhmt/farzet
+npm install @kocakmhmt/farzet
 npx farzet demo
 ```
 
